@@ -164,6 +164,25 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
 int ob_parse_authorize_response(const char *body, ob_response_t *response,
                                 char *err, size_t errlen);
 
+/*
+ * The same two parsers, on an answer already parsed into a json-c tree: the
+ * `resp` of a verified signed answer, which is not serialised and parsed
+ * again (#479). ob_parse_verify_response() and ob_parse_authorize_response()
+ * are these, after a json_tokener_parse() of the body.
+ *
+ * The tree is not taken over: the caller still owns its reference and drops
+ * it with json_object_put(). Everything kept in *response is a copy, so the
+ * tree may go as soon as the call returns. A NULL tree, what
+ * json_tokener_parse() gives for a body that is not JSON, is reported as
+ * "Invalid JSON response"; a tree that is not an object lacks the required
+ * field, and is refused as such. Same return values as the string parsers.
+ */
+struct json_object;
+int ob_parse_verify_json(struct json_object *json, ob_response_t *response,
+                         char *err, size_t errlen);
+int ob_parse_authorize_json(struct json_object *json, ob_response_t *response,
+                            char *err, size_t errlen);
+
 #ifdef ENABLE_DESKTOP_SSO  /* Desktop SSO features only: see CONTRIBUTING.md */
 /*
  * Introspect an access token via /oauth2/introspect

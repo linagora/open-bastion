@@ -88,9 +88,8 @@ static int pam_call_headers(ob_client_t *client, pam_call_t *call,
                             struct curl_slist **headers);
 static int pam_call_answer(ob_client_t *client, const pam_call_t *call,
                            response_buffer_t *buf, long *http_code,
-                           char **body, bool *anonymous);
+                           struct json_object **json, bool *anonymous);
 static int refuse_anonymous_grant(ob_client_t *client, const char *path);
-static void free_answer_body(char *body);
 
 #define INITIAL_BUFFER_SIZE 4096
 
@@ -470,9 +469,9 @@ int ob_client_refresh_via_heartbeat(ob_client_t *client,
     long http_code;
     curl_easy_getinfo(client->curl, CURLINFO_RESPONSE_CODE, &http_code);
 
-    char *body;
+    struct json_object *json;
     bool anonymous;
-    int arc = pam_call_answer(client, &call, &buf, &http_code, &body, &anonymous);
+    int arc = pam_call_answer(client, &call, &buf, &http_code, &json, &anonymous);
     json_object_put(req_json);
     free_buffer(&buf);
     if (arc != 0) {
@@ -483,12 +482,10 @@ int ob_client_refresh_via_heartbeat(ob_client_t *client,
     if (http_code != 200) {
         snprintf(client->error, sizeof(client->error),
                  "Heartbeat refresh failed: HTTP %ld", http_code);
-        free_answer_body(body);
+        json_object_put(json);
         return -1;
     }
 
-    struct json_object *json = json_tokener_parse(body);
-    free_answer_body(body);
     if (!json) {
         snprintf(client->error, sizeof(client->error),
                  "Invalid JSON in heartbeat response");
@@ -644,9 +641,14 @@ static int pam_call_headers(ob_client_t *client, pam_call_t *call,
  * Open the portal's answer once curl_easy_perform() has succeeded: verify a
  * signed one, apply response_signing to a plain one.
  *
- * On success, *body is the plain JSON answer (caller frees), *http_code its
- * status -- the signed one for a signed answer -- and *anonymous tells that a
- * signed answer carries no `aud`, so it must grant nothing.
+ * On success, *json is the answer as a parsed tree, a reference the caller
+ * drops with json_object_put(), *http_code its status -- the signed one for a
+ * signed answer -- and *anonymous tells that a signed answer carries no `aud`,
+ * so it must grant nothing. A signed answer hands over the `resp` tree the
+ * verifier already built, so it is never serialised and parsed again (#479).
+ * A plain answer is parsed here, once. *json is NULL when it is not JSON:
+ * that is not a refusal here, since the caller looks at the status first and
+ * reports the invalid JSON only where it reads the answer.
  *
  * -1 is a refusal: the answer is missing or cannot be trusted. client->error
  * says why and last_http_code stays 0, so such an answer triggers no token
@@ -654,10 +656,10 @@ static int pam_call_headers(ob_client_t *client, pam_call_t *call,
  */
 static int pam_call_answer(ob_client_t *client, const pam_call_t *call,
                            response_buffer_t *buf, long *http_code,
-                           char **body, bool *anonymous)
+                           struct json_object **json, bool *anonymous)
 {
     char *ctype = NULL;
-    *body = NULL;
+    *json = NULL;
     *anonymous = false;
     curl_easy_getinfo(client->curl, CURLINFO_CONTENT_TYPE, &ctype);
 
@@ -675,11 +677,7 @@ static int pam_call_answer(ob_client_t *client, const pam_call_t *call,
                    "(response_signing = prefer%s)", call->path,
                    call->ask_signed ? "" : ", no usable JWKS");
         }
-        *body = strdup(buf->data ? buf->data : "");
-        if (!*body) {
-            snprintf(client->error, sizeof(client->error), "Out of memory");
-            return -1;
-        }
+        *json = json_tokener_parse(buf->data ? buf->data : "");
         return 0;
     }
 
@@ -724,15 +722,11 @@ static int pam_call_answer(ob_client_t *client, const pam_call_t *call,
         return -1;
     }
 
-    const char *plain = json_object_to_json_string_ext(answer.resp,
-                                                       JSON_C_TO_STRING_PLAIN);
-    *body = plain ? strdup(plain) : NULL;
+    /* The verifier guarantees that resp is an object. Take a reference of
+     * our own: ob_jws_answer_free() drops the verifier's. */
+    *json = json_object_get(answer.resp);
     *anonymous = !answer.has_aud;
     ob_jws_answer_free(&answer);
-    if (!*body) {
-        snprintf(client->error, sizeof(client->error), "Out of memory");
-        return -1;
-    }
     return 0;
 }
 
@@ -790,15 +784,6 @@ static bool ob_curl_error_allows_offline_cache(CURLcode res)
         return true;
     default:
         return false;
-    }
-}
-
-/* Free a body that may carry a voucher or an access token. */
-static void free_answer_body(char *body)
-{
-    if (body) {
-        explicit_bzero(body, strlen(body));
-        free(body);
     }
 }
 
@@ -884,9 +869,9 @@ int ob_verify_token(ob_client_t *client,
     long http_code;
     curl_easy_getinfo(client->curl, CURLINFO_RESPONSE_CODE, &http_code);
 
-    char *body;
+    struct json_object *json;
     bool anonymous;
-    int arc = pam_call_answer(client, &call, &buf, &http_code, &body, &anonymous);
+    int arc = pam_call_answer(client, &call, &buf, &http_code, &json, &anonymous);
     json_object_put(req_json);
     free_buffer(&buf);
     if (arc != 0) {
@@ -897,28 +882,29 @@ int ob_verify_token(ob_client_t *client,
     if (http_code == 401) {
         snprintf(client->error, sizeof(client->error),
                  "Server token invalid or expired. Re-enrollment required.");
-        free_answer_body(body);
+        json_object_put(json);
         return -1;
     }
 
     if (http_code == 403) {
         snprintf(client->error, sizeof(client->error),
                  "Server not enrolled. Run enrollment first.");
-        free_answer_body(body);
+        json_object_put(json);
         return -1;
     }
 
     if (http_code != 200) {
         snprintf(client->error, sizeof(client->error),
                  "HTTP error: %ld", http_code);
-        free_answer_body(body);
+        json_object_put(json);
         return -1;
     }
 
-    /* Parse JSON response (extracted for unit testing the response contract) */
-    int prc = ob_parse_verify_response(body, response,
-                                       client->error, sizeof(client->error));
-    free_answer_body(body);
+    /* Read the answer (extracted for unit testing the response contract).
+     * A NULL tree, a plain answer that is not JSON, is reported there. */
+    int prc = ob_parse_verify_json(json, response,
+                                   client->error, sizeof(client->error));
+    json_object_put(json);
     if (prc == 0 && anonymous && response->active) {
         ob_response_free(response);
         return refuse_anonymous_grant(client, call.path);
@@ -933,9 +919,26 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
         if (err && errlen) snprintf(err, errlen, "Invalid parameters");
         return -1;
     }
-    memset(response, 0, sizeof(*response));
 
     struct json_object *json = json_tokener_parse(body);
+    int rc = ob_parse_verify_json(json, response, err, errlen);
+    json_object_put(json);
+    return rc;
+}
+
+/*
+ * The tree stays the caller's: everything kept in *response is a copy, so
+ * the caller may drop the tree as soon as this returns.
+ */
+int ob_parse_verify_json(struct json_object *json, ob_response_t *response,
+                         char *err, size_t errlen)
+{
+    if (!response) {
+        if (err && errlen) snprintf(err, errlen, "Invalid parameters");
+        return -1;
+    }
+    memset(response, 0, sizeof(*response));
+
     if (!json) {
         snprintf(err, errlen, "Invalid JSON response");
         return -1;
@@ -946,13 +949,11 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
     /* Security: Validate required fields are present and have correct type */
     if (!json_object_object_get_ex(json, "valid", &val)) {
         snprintf(err, errlen, "Missing required 'valid' field in response");
-        json_object_put(json);
         return -1;
     }
     if (!json_object_is_type(val, json_type_boolean)) {
         snprintf(err, errlen,
                  "Invalid 'valid' field type in response (expected boolean)");
-        json_object_put(json);
         return -1;
     }
     response->active = json_object_get_boolean(val);
@@ -972,13 +973,11 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
             json_object_object_get_ex(json, "reason", &val)) {
             response->reason = safe_json_strdup(val);
         }
-        json_object_put(json);
         return 0;
     }
 
     if (!json_object_object_get_ex(json, "user", &val)) {
         snprintf(err, errlen, "Missing required 'user' field in response");
-        json_object_put(json);
         return -1;
     }
     /*
@@ -992,7 +991,6 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
     response->user = safe_json_strdup(val);
     if (!response->user) {
         snprintf(err, errlen, "Invalid 'user' field in response");
-        json_object_put(json);
         return -1;
     }
 
@@ -1027,7 +1025,6 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
         }
     }
 
-    json_object_put(json);
     return 0;
 }
 
@@ -1317,9 +1314,9 @@ static int ob_authorize_user_internal(ob_client_t *client,
     long http_code;
     curl_easy_getinfo(client->curl, CURLINFO_RESPONSE_CODE, &http_code);
 
-    char *body;
+    struct json_object *json;
     bool anonymous;
-    int arc = pam_call_answer(client, &call, &buf, &http_code, &body, &anonymous);
+    int arc = pam_call_answer(client, &call, &buf, &http_code, &json, &anonymous);
     json_object_put(req_json);
     free_buffer(&buf);
     if (arc != 0) {
@@ -1330,14 +1327,14 @@ static int ob_authorize_user_internal(ob_client_t *client,
     if (http_code == 401) {
         snprintf(client->error, sizeof(client->error),
                  "Server token invalid or expired. Re-enrollment required.");
-        free_answer_body(body);
+        json_object_put(json);
         return OB_ERR_REFUSED;
     }
 
     if (http_code == 403) {
         snprintf(client->error, sizeof(client->error),
                  "Server not enrolled. Run enrollment first.");
-        free_answer_body(body);
+        json_object_put(json);
         return OB_ERR_REFUSED;
     }
 
@@ -1348,20 +1345,21 @@ static int ob_authorize_user_internal(ob_client_t *client,
     if (http_code == 502 || http_code == 503 || http_code == 504) {
         snprintf(client->error, sizeof(client->error),
                  "Portal unreachable through an intermediary: HTTP %ld", http_code);
-        free_answer_body(body);
+        json_object_put(json);
         return OB_ERR_UNREACHABLE;
     }
 
     if (http_code != 200) {
         snprintf(client->error, sizeof(client->error),
                  "HTTP error: %ld", http_code);
-        free_answer_body(body);
+        json_object_put(json);
         return OB_ERR_REFUSED;
     }
 
-    int prc = ob_parse_authorize_response(body, response,
-                                          client->error, sizeof(client->error));
-    free_answer_body(body);
+    /* As for /pam/verify: a NULL tree is reported as invalid JSON there. */
+    int prc = ob_parse_authorize_json(json, response,
+                                      client->error, sizeof(client->error));
+    json_object_put(json);
     if (prc == 0 && anonymous && response->authorized) {
         ob_response_free(response);
         return refuse_anonymous_grant(client, call.path);
@@ -1376,9 +1374,23 @@ int ob_parse_authorize_response(const char *body, ob_response_t *response,
         if (err && errlen) snprintf(err, errlen, "Invalid parameters");
         return -1;
     }
-    memset(response, 0, sizeof(*response));
 
     struct json_object *json = json_tokener_parse(body);
+    int rc = ob_parse_authorize_json(json, response, err, errlen);
+    json_object_put(json);
+    return rc;
+}
+
+/* As ob_parse_verify_json(), the tree stays the caller's. */
+int ob_parse_authorize_json(struct json_object *json, ob_response_t *response,
+                            char *err, size_t errlen)
+{
+    if (!response) {
+        if (err && errlen) snprintf(err, errlen, "Invalid parameters");
+        return -1;
+    }
+    memset(response, 0, sizeof(*response));
+
     if (!json) {
         snprintf(err, errlen, "Invalid JSON response");
         return -1;
@@ -1390,13 +1402,11 @@ int ob_parse_authorize_response(const char *body, ob_response_t *response,
     if (!json_object_object_get_ex(json, "authorized", &val)) {
         snprintf(err, errlen,
                  "Missing required 'authorized' field in response");
-        json_object_put(json);
         return -1;
     }
     if (!json_object_is_type(val, json_type_boolean)) {
         snprintf(err, errlen,
                  "Invalid 'authorized' field type in response (expected boolean)");
-        json_object_put(json);
         return -1;
     }
     response->authorized = json_object_get_boolean(val);
@@ -1418,14 +1428,12 @@ int ob_parse_authorize_response(const char *body, ob_response_t *response,
             json_object_object_get_ex(json, "error", &val)) {
             response->reason = safe_json_strdup(val);
         }
-        json_object_put(json);
         return 0;
     }
 
     if (!json_object_object_get_ex(json, "user", &val)) {
         snprintf(err, errlen,
                  "Missing required 'user' field in response");
-        json_object_put(json);
         return -1;
     }
     /* Same rule as the verify parser: a 'user' the portal sent with an
@@ -1434,7 +1442,6 @@ int ob_parse_authorize_response(const char *body, ob_response_t *response,
     if (!response->user) {
         snprintf(err, errlen,
                  "Invalid 'user' field in response");
-        json_object_put(json);
         return -1;
     }
 
@@ -1507,7 +1514,6 @@ int ob_parse_authorize_response(const char *body, ob_response_t *response,
         }
     }
 
-    json_object_put(json);
     return 0;
 }
 
