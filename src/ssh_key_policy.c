@@ -731,8 +731,10 @@ bool ssh_key_blob_fingerprint(const char *blob_b64, const char *hash,
         int n = EVP_EncodeBlock(b64, digest, (int)digest_len);
         if (n <= 0) goto out;
         while (n > 0 && b64[n - 1] == '=') b64[--n] = '\0';
-        if ((size_t)snprintf(out, out_sz, "SHA256:%s", (char *)b64) >= out_sz)
-            goto out;
+        /* "SHA256:" is 7 bytes; the copy of b64 takes its NUL along (#483). */
+        if (7 + (size_t)n >= out_sz) goto out;
+        memcpy(out, "SHA256:", 7);
+        memcpy(out + 7, b64, (size_t)n + 1);
     } else {
         /* "MD5:" + "xx" per byte, ':' between them, NUL */
         static const char hex[] = "0123456789abcdef";

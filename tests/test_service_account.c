@@ -501,6 +501,49 @@ static int test_blob_fingerprint_vectors(void)
     return ok;
 }
 
+/*
+ * #483: the "SHA256:<b64>" output is copied rather than printed. The buffer
+ * rule must stay the one snprintf gave: the fingerprint and its NUL fit, or
+ * the call fails with an empty output (and an empty type) -- never a
+ * truncated fingerprint that a strcmp could still be run against.
+ */
+static int test_blob_fingerprint_buffer_boundary(void)
+{
+    const size_t need = strlen(KEY_A_SHA256) + 1;   /* 7 + 43 + NUL */
+    char type[64], fp[128];
+    int ok = 1;
+
+    /* Exactly the fingerprint, without room for its NUL: refused. */
+    memset(fp, 'A', sizeof(fp));
+    memset(type, 'A', sizeof(type));
+    ok = ok && !ssh_key_blob_fingerprint(KEY_A_BLOB, "SHA256", type, sizeof(type),
+                                         fp, need - 1);
+    ok = ok && fp[0] == '\0' && type[0] == '\0';
+
+    /* Exactly enough: accepted, NUL-terminated, nothing written past it. */
+    memset(fp, 'A', sizeof(fp));
+    ok = ok && ssh_key_blob_fingerprint(KEY_A_BLOB, "SHA256", type, sizeof(type),
+                                        fp, need);
+    ok = ok && strcmp(fp, KEY_A_SHA256) == 0 && strcmp(type, "ssh-ed25519") == 0;
+    ok = ok && fp[need] == 'A';
+
+    /* Just the prefix room, then none at all. */
+    memset(fp, 'A', sizeof(fp));
+    ok = ok && !ssh_key_blob_fingerprint(KEY_A_BLOB, "SHA256", NULL, 0, fp, 8);
+    ok = ok && fp[0] == '\0';
+    ok = ok && !ssh_key_blob_fingerprint(KEY_A_BLOB, "SHA256", NULL, 0, fp, 0);
+
+    /* RSA, whose digest gives the same length, through the same check. */
+    memset(fp, 'A', sizeof(fp));
+    ok = ok && ssh_key_blob_fingerprint(KEY_R_BLOB, "SHA256", NULL, 0, fp,
+                                        strlen(KEY_R_SHA256) + 1);
+    ok = ok && strcmp(fp, KEY_R_SHA256) == 0;
+    ok = ok && !ssh_key_blob_fingerprint(KEY_R_BLOB, "SHA256", NULL, 0, fp,
+                                         strlen(KEY_R_SHA256));
+    ok = ok && fp[0] == '\0';
+    return ok;
+}
+
 static int test_fingerprint_equal(void)
 {
     int ok = 1;
@@ -663,6 +706,7 @@ int main(void)
     TEST(account_validate_invalid_fingerprint);
     TEST(null_handling);
     TEST(blob_fingerprint_vectors);
+    TEST(blob_fingerprint_buffer_boundary);
     TEST(fingerprint_equal);
     TEST(key_file_match);
     TEST(key_file_extra_key_refused);

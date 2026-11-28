@@ -723,9 +723,7 @@ static int check_claims(struct json_object *claims, const ob_jws_expect_t *x,
         SET_ERR("cannot hash the request body");
         return -1;
     }
-    for (unsigned int i = 0; i < mdlen; i++) {
-        snprintf(hex + 2 * i, 3, "%02x", md[i]);
-    }
+    str_bytes_to_hex(md, mdlen, hex);
     s = get_string(claims, "req_sha256");
     if (!s || !same_secret_string(s, hex)) {
         SET_ERR("answer is bound to another request body (req_sha256)");

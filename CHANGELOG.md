@@ -100,6 +100,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in between (dropped connection, Ctrl-C, a token that ran out) used to leave
   the host with a configuration under which certificate logins failed, and
   nothing left on it could become root to repair it (#377).
+- Request signing is cheaper. The PAM module's portal client prepares its
+  HMAC-SHA256 once, when it is created, instead of having OpenSSL look the
+  algorithm up again on every `/pam/` call, and signing, checking a signed
+  answer's `req_sha256` and printing a SHA-256 key fingerprint no longer go
+  through `snprintf`. Signatures and fingerprints are unchanged, byte for byte
+  (#482, #483).
 
 ### Fixed
 
