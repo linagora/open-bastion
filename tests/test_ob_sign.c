@@ -182,8 +182,13 @@ static void test_ctx_matches_one_shot(void)
 {
     printf("ob_sign_compute_ctx (#482, #483):\n");
 
+    /*
+     * NULL is a documented outcome (a provider whose template does not sign
+     * as HMAC() does): every check below then runs the one-shot path through
+     * ob_sign_compute_ctx() and must still hold. Say which path ran.
+     */
     ob_sign_ctx_t *ctx = ob_sign_ctx_new();
-    CHECK(ctx != NULL, "a context can be prepared");
+    printf("  (%s)\n", ctx ? "prepared context" : "no context: one-shot path");
 
     for (size_t i = 0; i < sizeof(CTX_VECTORS) / sizeof(CTX_VECTORS[0]); i++) {
         const struct ctx_vector *v = &CTX_VECTORS[i];

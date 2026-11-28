@@ -72,8 +72,9 @@ void ob_sign_compute(const char *secret,
  * Owned by the caller: create it with the object that signs (ob_client_init)
  * and free it with that object, never from a library destructor -- at exit
  * those run after OpenSSL has cleaned itself up. ob_sign_ctx_new() returns
- * NULL when OpenSSL cannot provide it; that is not an error, since NULL is
- * also what ob_sign_compute_ctx() accepts for "use the one-shot path".
+ * NULL when OpenSSL cannot provide it, or when a probe MAC through it does
+ * not match HMAC() byte for byte; that is not an error, since NULL is also
+ * what ob_sign_compute_ctx() accepts for "use the one-shot path".
  *
  * The context is only read while signing, so it may be shared by threads that
  * do not free it meanwhile. ob_sign_ctx_free(NULL) is a no-op.

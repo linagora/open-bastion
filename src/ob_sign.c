@@ -92,6 +92,54 @@ struct ob_sign_ctx {
     EVP_MAC_CTX *tpl;   /* HMAC, digest=SHA256, no key; never initialised */
 };
 
+/*
+ * One HMAC through a copy of `tpl`, into `out` (EVP_MAX_MD_SIZE bytes).
+ * Returns the length written, 0 on failure (`out` is then wiped).
+ */
+static unsigned int tpl_mac(const EVP_MAC_CTX *tpl,
+                            const unsigned char *key, size_t key_len,
+                            const unsigned char *msg, size_t msg_len,
+                            unsigned char *out)
+{
+    EVP_MAC_CTX *c = EVP_MAC_CTX_dup(tpl);
+    if (!c) return 0;
+
+    size_t n = 0;
+    int ok = EVP_MAC_init(c, key, key_len, NULL) == 1
+             && EVP_MAC_update(c, msg, msg_len) == 1
+             && EVP_MAC_final(c, out, &n, EVP_MAX_MD_SIZE) == 1;
+    /* The keyed state is cleansed by the provider's free. */
+    EVP_MAC_CTX_free(c);
+    if (ok && n > 0) return (unsigned int)n;
+    explicit_bzero(out, EVP_MAX_MD_SIZE);
+    return 0;
+}
+
+/*
+ * Whether a copy of `tpl` computes HMAC-SHA256 exactly as HMAC() does, on a
+ * fixed vector. A provider whose dup lost the digest parameter, or produced a
+ * copy that cannot be keyed, would otherwise send every signature down the
+ * per-call fallback without anything saying so.
+ */
+static bool tpl_matches_one_shot(const EVP_MAC_CTX *tpl)
+{
+    static const unsigned char key[] = "ob_sign_ctx probe key";
+    static const unsigned char msg[] = "1700000000.nonce.POST./pam/probe.{}";
+    unsigned char via[EVP_MAX_MD_SIZE], one[EVP_MAX_MD_SIZE];
+    unsigned int one_len = 0;
+
+    unsigned int via_len = tpl_mac(tpl, key, sizeof(key) - 1,
+                                   msg, sizeof(msg) - 1, via);
+    bool same = via_len == 32
+                && HMAC(EVP_sha256(), key, (int)(sizeof(key) - 1),
+                        msg, sizeof(msg) - 1, one, &one_len) != NULL
+                && one_len == via_len
+                && memcmp(one, via, via_len) == 0;
+    explicit_bzero(via, sizeof(via));
+    explicit_bzero(one, sizeof(one));
+    return same;
+}
+
 ob_sign_ctx_t *ob_sign_ctx_new(void)
 {
     ob_sign_ctx_t *ctx = calloc(1, sizeof(*ctx));
@@ -116,18 +164,18 @@ ob_sign_ctx_t *ob_sign_ctx_new(void)
         OSSL_PARAM_construct_end()
     };
     /*
-     * Probe the dup once here: a provider that cannot copy a context with no
-     * key yet then makes this return NULL -- and its owner take the one-shot
-     * path -- instead of failing over to it on every signature.
+     * Probe once with a full MAC, compared with HMAC(): a template that does
+     * not sign exactly as the one-shot path makes this return NULL -- and its
+     * owner take the one-shot path, knowingly -- instead of failing over to
+     * it on every signature. The per-call fallback in ob_sign_hmac() is then
+     * only a safety net.
      */
-    EVP_MAC_CTX *probe = NULL;
     if (EVP_MAC_CTX_set_params(ctx->tpl, params) != 1
-        || !(probe = EVP_MAC_CTX_dup(ctx->tpl))) {
+        || !tpl_matches_one_shot(ctx->tpl)) {
         EVP_MAC_CTX_free(ctx->tpl);
         free(ctx);
         return NULL;
     }
-    EVP_MAC_CTX_free(probe);
 
     return ctx;
 }
@@ -158,18 +206,9 @@ static unsigned int ob_sign_hmac(const ob_sign_ctx_t *ctx, const char *secret,
     size_t key_len = strlen(secret);
 
     if (ctx && ctx->tpl) {
-        EVP_MAC_CTX *c = EVP_MAC_CTX_dup(ctx->tpl);
-        if (c) {
-            size_t n = 0;
-            int ok = EVP_MAC_init(c, (const unsigned char *)secret, key_len,
-                                  NULL) == 1
-                     && EVP_MAC_update(c, message, msg_len) == 1
-                     && EVP_MAC_final(c, out, &n, EVP_MAX_MD_SIZE) == 1;
-            /* The keyed state is cleansed by the provider's free. */
-            EVP_MAC_CTX_free(c);
-            if (ok && n > 0) return (unsigned int)n;
-            explicit_bzero(out, EVP_MAX_MD_SIZE);
-        }
+        unsigned int n = tpl_mac(ctx->tpl, (const unsigned char *)secret,
+                                 key_len, message, msg_len, out);
+        if (n > 0) return n;
         /* Fall back: the one-shot call computes the very same bytes. */
     }
 
@@ -228,6 +267,8 @@ void ob_sign_compute_ctx(const ob_sign_ctx_t *ctx,
      */
     char ts_str[32];
     int ts_len = snprintf(ts_str, sizeof(ts_str), "%ld", timestamp);
+    /* Cannot happen (a long is at most 20 characters): its length is used
+     * below as a copy size, so it is checked rather than assumed. */
     if (ts_len <= 0 || (size_t)ts_len >= sizeof(ts_str)) {
         signature[0] = '\0';
         return;
@@ -280,21 +321,14 @@ void ob_sign_compute_ctx(const ob_sign_ctx_t *ctx,
         free(message);
     }
 
-    /* Check HMAC result */
-    if (hmac_len == 0) {
-        signature[0] = '\0';
-        explicit_bzero(hmac, sizeof(hmac));
-        return;
-    }
-
-    /* Convert to hex string */
-    if (hmac_len * 2 + 1 <= sig_size) {
+    /* Convert to hex string; a failed HMAC (length 0) leaves it empty */
+    if (hmac_len > 0 && hmac_len * 2 + 1 <= sig_size) {
         str_bytes_to_hex(hmac, hmac_len, signature);
     } else {
         signature[0] = '\0';
     }
 
-    /* Clear HMAC buffer */
+    /* Clear HMAC buffer, on every path */
     explicit_bzero(hmac, sizeof(hmac));
 }
 

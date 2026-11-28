@@ -57,8 +57,9 @@ struct ob_client {
     bool verify_ssl;
     char *ca_cert;
     char *signing_secret;  /* Optional HMAC secret for request signing */
-    ob_sign_ctx_t *sign_ctx;  /* prepared HMAC (#482); NULL: one-shot HMAC() */
-    char *cert_pin;      /* Certificate pin for CURLOPT_PINNEDPUBLICKEY */
+    /* Prepared HMAC (#482); NULL: one-shot HMAC() */
+    ob_sign_ctx_t *sign_ctx;
+    char *cert_pin;        /* Certificate pin for CURLOPT_PINNEDPUBLICKEY */
     ob_response_signing_t response_signing;
     char *sso_issuer;              /* expected `iss` of a signed answer */
     ob_jws_keyset_t *sso_keys;     /* NULL: the JWKS could not be loaded */
