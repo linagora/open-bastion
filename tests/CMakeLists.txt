@@ -126,7 +126,7 @@ target_link_libraries(test_ob_client
 add_test(NAME test_ob_client COMMAND test_ob_client)
 
 # The verifier of the portal's signed answers, against tokens signed here.
-add_executable(test_ob_jws test_ob_jws.c ../src/ob_jws.c)
+add_executable(test_ob_jws test_ob_jws.c ../src/ob_jws.c ../src/str_utils.c)
 target_include_directories(test_ob_jws PRIVATE
     ${CMAKE_SOURCE_DIR}/include
     ${JSON_C_INCLUDE_DIRS}
@@ -332,7 +332,8 @@ add_executable(test_sshd_anchor test_sshd_anchor.c ../src/sshd_anchor.c)
 target_include_directories(test_sshd_anchor PRIVATE ${CMAKE_SOURCE_DIR}/include)
 add_test(NAME test_sshd_anchor COMMAND test_sshd_anchor)
 
-add_executable(test_ssh_key_policy test_ssh_key_policy.c ../src/ssh_key_policy.c)
+add_executable(test_ssh_key_policy test_ssh_key_policy.c ../src/ssh_key_policy.c
+    ../src/str_utils.c)
 target_include_directories(test_ssh_key_policy PRIVATE
     ${CMAKE_SOURCE_DIR}/include ${OPENSSL_INCLUDE_DIRS})
 target_link_libraries(test_ssh_key_policy ${OPENSSL_LIBRARIES})

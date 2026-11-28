@@ -63,6 +63,113 @@ bool str_parse_bool(const char *value)
 }
 
 /*
+ * Base64 decoding tables. Each entry holds the character's value PLUS ONE, so
+ * the zero every unlisted entry gets means "not in the alphabet": a lookup
+ * minus one is -1 for any byte outside it, '=' and NUL included. Designated
+ * initialisers only, no GNU range, so any C99 compiler builds it.
+ */
+#define B64_COMMON_ALPHABET                                                   \
+    ['A'] = 1,  ['B'] = 2,  ['C'] = 3,  ['D'] = 4,  ['E'] = 5,  ['F'] = 6,    \
+    ['G'] = 7,  ['H'] = 8,  ['I'] = 9,  ['J'] = 10, ['K'] = 11, ['L'] = 12,   \
+    ['M'] = 13, ['N'] = 14, ['O'] = 15, ['P'] = 16, ['Q'] = 17, ['R'] = 18,   \
+    ['S'] = 19, ['T'] = 20, ['U'] = 21, ['V'] = 22, ['W'] = 23, ['X'] = 24,   \
+    ['Y'] = 25, ['Z'] = 26, ['a'] = 27, ['b'] = 28, ['c'] = 29, ['d'] = 30,   \
+    ['e'] = 31, ['f'] = 32, ['g'] = 33, ['h'] = 34, ['i'] = 35, ['j'] = 36,   \
+    ['k'] = 37, ['l'] = 38, ['m'] = 39, ['n'] = 40, ['o'] = 41, ['p'] = 42,   \
+    ['q'] = 43, ['r'] = 44, ['s'] = 45, ['t'] = 46, ['u'] = 47, ['v'] = 48,   \
+    ['w'] = 49, ['x'] = 50, ['y'] = 51, ['z'] = 52, ['0'] = 53, ['1'] = 54,   \
+    ['2'] = 55, ['3'] = 56, ['4'] = 57, ['5'] = 58, ['6'] = 59, ['7'] = 60,   \
+    ['8'] = 61, ['9'] = 62
+
+static const unsigned char b64_std_table[256] = {
+    B64_COMMON_ALPHABET, ['+'] = 63, ['/'] = 64,
+};
+
+static const unsigned char b64_url_table[256] = {
+    B64_COMMON_ALPHABET, ['-'] = 63, ['_'] = 64,
+};
+
+#undef B64_COMMON_ALPHABET
+
+unsigned char *str_b64_decode(const char *in, size_t inlen, str_b64_mode_t mode,
+                              size_t *outlen)
+{
+    if (!in || !outlen) return NULL;
+
+    const unsigned char *s = (const unsigned char *)in;
+    const unsigned char *t;
+    size_t body; /* characters decoded as full 4-character groups */
+    size_t tail; /* data characters of the last, partial group: 0, 2 or 3 */
+
+    switch (mode) {
+    case STR_B64_STD_PADDED:
+        t = b64_std_table;
+        if (inlen % 4 != 0) return NULL;
+        /*
+         * One '=' as the last character, or two as the last two, make the
+         * last group a partial one of 3 or 2 data characters. Those padding
+         * characters are never looked up; any other '=' (in the body, before
+         * the last two, a third or fourth one) goes through the table and is
+         * refused there.
+         */
+        body = inlen;
+        tail = 0;
+        if (inlen > 0 && s[inlen - 1] == '=') {
+            tail = s[inlen - 2] == '=' ? 2 : 3;
+            body = inlen - 4;
+        }
+        break;
+    case STR_B64_URL_UNPADDED:
+        t = b64_url_table;
+        tail = inlen % 4;
+        if (tail == 1) return NULL;
+        body = inlen - tail;
+        break;
+    default:
+        return NULL;
+    }
+
+    unsigned char *out = malloc(body / 4 * 3 + (tail ? tail - 1 : 0) + 1);
+    if (!out) return NULL;
+
+    size_t i = 0, o = 0;
+    for (; i < body; i += 4) {
+        int a = t[s[i]] - 1;
+        int b = t[s[i + 1]] - 1;
+        int c = t[s[i + 2]] - 1;
+        int d = t[s[i + 3]] - 1;
+        if ((a | b | c | d) < 0) goto bad;
+        out[o++] = (unsigned char)((a << 2) | (b >> 4));
+        out[o++] = (unsigned char)(((b << 4) | (c >> 2)) & 0xff);
+        out[o++] = (unsigned char)(((c << 6) | d) & 0xff);
+    }
+
+    if (tail) {
+        int a = t[s[i]] - 1;
+        int b = t[s[i + 1]] - 1;
+        int c = tail == 3 ? t[s[i + 2]] - 1 : 0;
+        if ((a | b | c) < 0) goto bad;
+        /* The bits past the last whole byte: the low 4 of b, or 2 of c */
+        if (mode == STR_B64_URL_UNPADDED
+            && (tail == 2 ? (b & 0x0f) : (c & 0x03)) != 0) {
+            goto bad;
+        }
+        out[o++] = (unsigned char)((a << 2) | (b >> 4));
+        if (tail == 3) {
+            out[o++] = (unsigned char)(((b << 4) | (c >> 2)) & 0xff);
+        }
+    }
+
+    out[o] = '\0';
+    *outlen = o;
+    return out;
+
+bad:
+    free(out);
+    return NULL;
+}
+
+/*
  * Security: Validate certificate pin format (fixes #47)
  * Valid formats:
  * - sha256//base64hash (44 chars of base64 after sha256//)

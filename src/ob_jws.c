@@ -84,56 +84,15 @@ static const jws_alg_t ALGS[] = {
 
 /* ── base64url ──────────────────────────────────────────────────────────── */
 
-static int b64url_value(unsigned char c)
-{
-    if (c >= 'A' && c <= 'Z') return c - 'A';
-    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-    if (c >= '0' && c <= '9') return c - '0' + 52;
-    if (c == '-') return 62;
-    if (c == '_') return 63;
-    return -1;
-}
-
 /*
- * Unpadded base64url only, as JWS mandates. Non-zero trailing bits are
- * refused, so a given byte string has exactly one accepted encoding.
- * The result is NUL-terminated (not counted in *outlen).
+ * Unpadded base64url only, as JWS mandates (str_b64_decode(),
+ * STR_B64_URL_UNPADDED). Non-zero trailing bits are refused, so a given byte
+ * string has exactly one accepted encoding. The result is NUL-terminated (not
+ * counted in *outlen), which parse_json_object() and the callers rely on.
  */
 static unsigned char *b64url_decode(const char *in, size_t inlen, size_t *outlen)
 {
-    if (inlen % 4 == 1) {
-        return NULL;
-    }
-    size_t cap = inlen / 4 * 3 + 3;
-    unsigned char *out = malloc(cap + 1);
-    if (!out) {
-        return NULL;
-    }
-
-    unsigned int acc = 0;
-    int bits = 0;
-    size_t o = 0;
-    for (size_t i = 0; i < inlen; i++) {
-        int v = b64url_value((unsigned char)in[i]);
-        if (v < 0) {
-            free(out);
-            return NULL;
-        }
-        acc = (acc << 6) | (unsigned int)v;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            out[o++] = (unsigned char)(acc >> bits);
-            acc &= (1u << bits) - 1;
-        }
-    }
-    if (acc != 0) {
-        free(out);
-        return NULL;
-    }
-    out[o] = '\0';
-    *outlen = o;
-    return out;
+    return str_b64_decode(in, inlen, STR_B64_URL_UNPADDED, outlen);
 }
 
 /* ── JSON ───────────────────────────────────────────────────────────────── */
