@@ -489,7 +489,10 @@ add_test(NAME test_nss_signed COMMAND test_nss_signed)
 
 # The one base64 decoder (#480, #481): named cases for both grammars, and the
 # two decoders it replaced, copied in, compared with it on generated input.
+# SSH_KEY_POLICY_TEST exposes ssh_key_policy.c's blob_b64_decode() to the test.
+# tests/test_ob_b64.sh builds the same sources, for the mutation catalogue.
 add_executable(test_b64 test_b64.c ../src/str_utils.c ../src/ssh_key_policy.c)
+target_compile_definitions(test_b64 PRIVATE SSH_KEY_POLICY_TEST)
 target_include_directories(test_b64 PRIVATE
     ${CMAKE_SOURCE_DIR}/include ${OPENSSL_INCLUDE_DIRS})
 target_link_libraries(test_b64 ${OPENSSL_LIBRARIES})

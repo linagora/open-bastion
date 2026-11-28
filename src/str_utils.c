@@ -97,13 +97,13 @@ unsigned char *str_b64_decode(const char *in, size_t inlen, str_b64_mode_t mode,
     if (!in || !outlen) return NULL;
 
     const unsigned char *s = (const unsigned char *)in;
-    const unsigned char *t;
+    const unsigned char *t =
+        mode == STR_B64_URL_UNPADDED ? b64_url_table : b64_std_table;
     size_t body; /* characters decoded as full 4-character groups */
     size_t tail; /* data characters of the last, partial group: 0, 2 or 3 */
 
     switch (mode) {
     case STR_B64_STD_PADDED:
-        t = b64_std_table;
         if (inlen % 4 != 0) return NULL;
         /*
          * One '=' as the last character, or two as the last two, make the
@@ -111,16 +111,20 @@ unsigned char *str_b64_decode(const char *in, size_t inlen, str_b64_mode_t mode,
          * characters are never looked up; any other '=' (in the body, before
          * the last two, a third or fourth one) goes through the table and is
          * refused there.
+         *
+         * `inlen >= 4` is what keeps s[inlen - 2] and the 4-character slot
+         * of the last group (body = inlen - 4) inside the buffer. The % 4
+         * return above implies it, but the guard must not depend on that:
+         * relaxing the length rule later would otherwise read before `in`.
          */
         body = inlen;
         tail = 0;
-        if (inlen > 0 && s[inlen - 1] == '=') {
+        if (inlen >= 4 && s[inlen - 1] == '=') {
             tail = s[inlen - 2] == '=' ? 2 : 3;
             body = inlen - 4;
         }
         break;
     case STR_B64_URL_UNPADDED:
-        t = b64_url_table;
         tail = inlen % 4;
         if (tail == 1) return NULL;
         body = inlen - tail;

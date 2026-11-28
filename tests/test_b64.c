@@ -41,6 +41,13 @@ static int tests_failed = 0;
  *
  * Only renamed. Do not "fix" them: they are the reference the new decoder
  * must agree with.
+ *
+ * TODO (2026-11-28, #480/#481): once str_b64_decode() has shipped in a
+ * release, i.e. after the next one (0.8.x), delete these two copies and the
+ * comparisons built on them (test_exhaustive(), test_differential(), the
+ * old-decoder half of test_ssh_bound()). Their job is to prove this one
+ * change; left in the tree indefinitely, they read as two more base64
+ * decoders an audit has to rule out. The named cases stay.
  */
 
 /* src/ssh_key_policy.c:435-492 */
@@ -148,17 +155,17 @@ static unsigned char *old_b64url_decode(const char *in, size_t inlen, size_t *ou
 
 /* ══ The new callers' paths ═══════════════════════════════════════════════
  *
- * ob_jws.c's b64url_decode() is now exactly the shared decoder in
- * STR_B64_URL_UNPADDED mode. ssh_key_policy.c's blob_b64_decode() adds the
- * bounds of the blob, which this mirrors; the end-to-end comparison through
- * ssh_key_blob_fingerprint() below exercises the real one.
+ * ob_jws.c's b64url_decode() is exactly the shared decoder in
+ * STR_B64_URL_UNPADDED mode, so the url comparisons call str_b64_decode().
+ *
+ * ssh_key_policy.c's blob_b64_decode() adds the blob's own guards (C string,
+ * not empty, at most SSH_KEY_BLOB_B64_MAX). It is static in the modules; this
+ * target builds ssh_key_policy.c with SSH_KEY_POLICY_TEST, which exposes it,
+ * so what is compared below is the real wrapper, not a copy of its guards.
+ * The end-to-end comparison through ssh_key_blob_fingerprint() then checks
+ * that the public entry points do go through it.
  */
-static unsigned char *new_ssh_b64_decode(const char *s, size_t *out_len)
-{
-    size_t len = strlen(s);
-    if (len == 0 || len > SSH_KEY_BLOB_B64_MAX) return NULL;
-    return str_b64_decode(s, len, STR_B64_STD_PADDED, out_len);
-}
+unsigned char *blob_b64_decode(const char *s, size_t *out_len);
 
 /* ══ Encoders, for the generators ═════════════════════════════════════════ */
 
@@ -346,6 +353,26 @@ static void test_arguments(void)
     /* A '=' just past inlen does not make the input padded */
     CHECK(str_b64_decode("Zm9vYg==", 6, STR_B64_STD_PADDED, &n) == NULL,
           "the padding must lie within inlen");
+    /*
+     * The length rules hold even when the bytes past inlen would complete a
+     * group: a decoder that let a partial group through would read them (and
+     * write past its buffer) instead of meeting a NUL that refuses it.
+     */
+    for (size_t len = 1; len < 8; len++) {
+        if (len % 4 == 0) continue;
+        CHECK(str_b64_decode("Zm9vYmFy", len, STR_B64_STD_PADDED, &n) == NULL,
+              "std: a %zu-character prefix of valid base64 is refused", len);
+    }
+    CHECK(str_b64_decode("Zm9vYmFy", 1, STR_B64_URL_UNPADDED, &n) == NULL
+          && str_b64_decode("Zm9vYmFy", 5, STR_B64_URL_UNPADDED, &n) == NULL,
+          "url: a 4n+1 prefix of valid base64url is refused");
+    /* The SSH wrapper's own guards */
+    CHECK(blob_b64_decode(NULL, &n) == NULL, "ssh: NULL blob refused");
+    CHECK(blob_b64_decode("Zm9v", NULL) == NULL, "ssh: NULL out_len refused");
+    CHECK(blob_b64_decode("", &n) == NULL, "ssh: empty blob refused");
+    p = blob_b64_decode("Zm9v\0Zm9v", &n);
+    CHECK(p && n == 3 && memcmp(p, "foo", 3) == 0, "ssh: the blob ends at its first NUL");
+    free(p);
 }
 
 /* ══ The bound of an SSH blob ═════════════════════════════════════════════ */
@@ -384,7 +411,7 @@ static void test_ssh_bound(void)
         bool want = len <= SSH_KEY_BLOB_B64_MAX;
         size_t ol = 0, nl = 0;
         unsigned char *o = old_ssh_b64_decode(b64, &ol);
-        unsigned char *d = new_ssh_b64_decode(b64, &nl);
+        unsigned char *d = blob_b64_decode(b64, &nl);
         CHECK((o != NULL) == want && (d != NULL) == want,
               "a %zu-character blob is %s", len, want ? "decoded" : "refused");
         CHECK(!o || (d && ol == nl && memcmp(o, d, ol) == 0),
@@ -550,7 +577,7 @@ static void test_differential(void)
 
         /* ssh_key_policy.c: a C string, so the blob ends at its first NUL */
         o = old_ssh_b64_decode(buf, &ol);
-        d = new_ssh_b64_decode(buf, &nl);
+        d = blob_b64_decode(buf, &nl);
         if (!same(o, ol, d, nl)) {
             std_bad++;
             report_once(&budget, "std: verdicts or bytes differ", buf, len);
@@ -634,7 +661,7 @@ static void test_exhaustive(void)
             free(o);
             free(d);
             o = old_ssh_b64_decode(buf, &ol);
-            d = new_ssh_b64_decode(buf, &nl);
+            d = blob_b64_decode(buf, &nl);
             if (!same(o, ol, d, nl)) { bad++; report_once(&budget, "std differs", buf, len); }
             free(o);
             free(d);
@@ -654,7 +681,7 @@ static void test_exhaustive(void)
         free(o);
         free(d);
         o = old_ssh_b64_decode(buf, &ol);
-        d = new_ssh_b64_decode(buf, &nl);
+        d = blob_b64_decode(buf, &nl);
         if (!same(o, ol, d, nl)) { bad++; report_once(&budget, "std differs", buf, 8); }
         free(o);
         free(d);
