@@ -166,16 +166,6 @@ static inline void str_bytes_to_hex(const unsigned char *bytes, size_t len,
 }
 
 /*
- * Base64url decode (RFC 4648 section 5).
- * input: base64url-encoded string
- * input_len: length of input (0 = use strlen)
- * out_len: output parameter for decoded length
- * Returns malloc'd buffer on success, NULL on failure.
- * Caller must free the returned buffer.
- */
-unsigned char *str_base64url_decode(const char *input, size_t input_len, size_t *out_len);
-
-/*
  * Whether `pin` is something CURLOPT_PINNEDPUBLICKEY can enforce:
  * "sha256//<base64 of 32 bytes>" or the path of a DER/PEM public key, several
  * separated by ';'. Returns 1 if valid, 0 otherwise. Every portal client
