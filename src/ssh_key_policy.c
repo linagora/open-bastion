@@ -439,8 +439,17 @@ bool ssh_key_policy_check_key(const ssh_key_policy_t *policy,
  * 4 and any '=' but one or two at the very end are refused (the spool writer
  * already filters; this is defence in depth, #181). The blob is a C string,
  * so it ends at its first NUL. Returns a malloc'd buffer, or NULL.
+ *
+ * tests/test_b64.c builds this file with SSH_KEY_POLICY_TEST to call it
+ * directly, rather than through a copy of its guards.
  */
-static unsigned char *blob_b64_decode(const char *s, size_t *out_len)
+#ifdef SSH_KEY_POLICY_TEST
+#define SSH_KEY_POLICY_STATIC
+unsigned char *blob_b64_decode(const char *s, size_t *out_len);
+#else
+#define SSH_KEY_POLICY_STATIC static
+#endif
+SSH_KEY_POLICY_STATIC unsigned char *blob_b64_decode(const char *s, size_t *out_len)
 {
     if (!s || !out_len) return NULL;
 

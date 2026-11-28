@@ -104,12 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HMAC-SHA256 once, when it is created, instead of having OpenSSL look the
   algorithm up again on every `/pam/` call. Signatures and fingerprints are
   unchanged, byte for byte (#482, #483).
-- The SSH key blobs (`ssh_key_policy`, service-account fingerprints) and the
-  portal's signed answers and JWKS are base64-decoded by one table-driven
-  decoder, in a single pass, instead of two character-by-character ones. Each
-  keeps exactly the input it accepted: padded standard base64 with `=` only at
-  the end for SSH blobs, unpadded base64url with zero trailing bits for JWS.
-  The unused internal helper `str_base64url_decode()` is removed; nothing
+- SSH key blobs and the portal's signed answers are decoded faster; nothing
   changes for users (#480, #481).
 
 ### Fixed
