@@ -102,7 +102,10 @@ static unsigned int tpl_mac(const EVP_MAC_CTX *tpl,
                             unsigned char *out)
 {
     EVP_MAC_CTX *c = EVP_MAC_CTX_dup(tpl);
-    if (!c) return 0;
+    if (!c) {
+        explicit_bzero(out, EVP_MAX_MD_SIZE);
+        return 0;
+    }
 
     size_t n = 0;
     int ok = EVP_MAC_init(c, key, key_len, NULL) == 1
