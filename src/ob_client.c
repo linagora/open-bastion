@@ -57,7 +57,8 @@ struct ob_client {
     bool verify_ssl;
     char *ca_cert;
     char *signing_secret;  /* Optional HMAC secret for request signing */
-    char *cert_pin;        /* Certificate pin for CURLOPT_PINNEDPUBLICKEY */
+    ob_sign_ctx_t *sign_ctx;  /* prepared HMAC (#482); NULL: one-shot HMAC() */
+    char *cert_pin;      /* Certificate pin for CURLOPT_PINNEDPUBLICKEY */
     ob_response_signing_t response_signing;
     char *sso_issuer;              /* expected `iss` of a signed answer */
     ob_jws_keyset_t *sso_keys;     /* NULL: the JWKS could not be loaded */
@@ -186,6 +187,7 @@ static char *strdup_or_null(const char *s)
  * who set the secret asked for the call to be signed.
  */
 static int add_signing_headers(struct curl_slist **headers,
+                               const ob_sign_ctx_t *sign_ctx,
                                const char *signing_secret,
                                const char *nonce,
                                const char *method,
@@ -210,8 +212,8 @@ static int add_signing_headers(struct curl_slist **headers,
 
     /* Generate signature over timestamp.nonce.method.path.body (#188) */
     char signature[OB_SIGN_SIGNATURE_SIZE];
-    ob_sign_compute(signing_secret, timestamp, nonce, method, path, body,
-                    signature, sizeof(signature));
+    ob_sign_compute_ctx(sign_ctx, signing_secret, timestamp, nonce, method,
+                        path, body, signature, sizeof(signature));
 
     if (!nonce || !*nonce || !*signature) {
         syslog(LOG_ERR, "open-bastion: cannot sign %s %s "
@@ -280,6 +282,14 @@ ob_client_t *ob_client_init(const ob_client_config_t *config)
     client->verify_ssl = config->verify_ssl;
     client->ca_cert = strdup_or_null(config->ca_cert);
     client->signing_secret = strdup_or_null(config->signing_secret);
+    /*
+     * Fetched once for the client's lifetime and freed in ob_client_destroy()
+     * (#482). NULL is not a failure: signing then takes the one-shot path,
+     * which produces the same signature.
+     */
+    if (client->signing_secret && *client->signing_secret) {
+        client->sign_ctx = ob_sign_ctx_new();
+    }
 
     /* Security: Validate certificate pin format before use (fixes #47) */
     if (config->cert_pin) {
@@ -353,6 +363,7 @@ void ob_client_destroy(ob_client_t *client)
     secure_free(client->client_secret);
     secure_free(client->server_token);
     secure_free(client->signing_secret);
+    ob_sign_ctx_free(client->sign_ctx);
     free(client->server_group);
     free(client->ca_cert);
     free(client->cert_pin);
@@ -608,8 +619,9 @@ static int pam_call_headers(ob_client_t *client, pam_call_t *call,
         ob_sign_generate_nonce(call->nonce, sizeof(call->nonce));
     }
 
-    if (add_signing_headers(headers, client->signing_secret, call->nonce,
-                            "POST", call->path, call->body) != 0) {
+    if (add_signing_headers(headers, client->sign_ctx, client->signing_secret,
+                            call->nonce, "POST", call->path,
+                            call->body) != 0) {
         snprintf(client->error, sizeof(client->error),
                  "Failed to sign the %s request", call->path);
         return -1;
