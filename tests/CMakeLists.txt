@@ -486,3 +486,11 @@ target_link_libraries(test_nss_signed
     pthread
 )
 add_test(NAME test_nss_signed COMMAND test_nss_signed)
+
+# The one base64 decoder (#480, #481): named cases for both grammars, and the
+# two decoders it replaced, copied in, compared with it on generated input.
+add_executable(test_b64 test_b64.c ../src/str_utils.c ../src/ssh_key_policy.c)
+target_include_directories(test_b64 PRIVATE
+    ${CMAKE_SOURCE_DIR}/include ${OPENSSL_INCLUDE_DIRS})
+target_link_libraries(test_b64 ${OPENSSL_LIBRARIES})
+add_test(NAME test_b64 COMMAND test_b64)
