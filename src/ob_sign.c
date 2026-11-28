@@ -227,10 +227,23 @@ void ob_sign_compute_ctx(const ob_sign_ctx_t *ctx,
      * < SIGNATURE_STACK_BUFFER_SIZE
      */
     char ts_str[32];
-    snprintf(ts_str, sizeof(ts_str), "%ld", timestamp);
+    int ts_len = snprintf(ts_str, sizeof(ts_str), "%ld", timestamp);
+    if (ts_len <= 0 || (size_t)ts_len >= sizeof(ts_str)) {
+        signature[0] = '\0';
+        return;
+    }
 
-    size_t msg_len = strlen(ts_str) + 1 + strlen(nonce) + 1 + strlen(method) + 1 +
-                     strlen(path) + 1 + (body ? strlen(body) : 0);
+    /*
+     * Joined with memcpy (#483): the lengths are needed for the buffer size
+     * anyway, and a second trip through the printf engine cost more than the
+     * copy. The bytes are the ones "%s.%s.%s.%s.%s" produced -- the portal
+     * recomputes exactly this string.
+     */
+    const char *parts[5] = { ts_str, nonce, method, path, body ? body : "" };
+    size_t lens[5] = { (size_t)ts_len, strlen(nonce), strlen(method),
+                       strlen(path), body ? strlen(body) : 0 };
+    size_t msg_len = lens[0] + 1 + lens[1] + 1 + lens[2] + 1 +
+                     lens[3] + 1 + lens[4];
 
     /* Use stack buffer for small messages, heap for large ones */
     char stack_message[SIGNATURE_STACK_BUFFER_SIZE];
@@ -248,13 +261,18 @@ void ob_sign_compute_ctx(const ob_sign_ctx_t *ctx,
         heap_allocated = true;
     }
 
-    snprintf(message, msg_len + 1, "%s.%s.%s.%s.%s",
-             ts_str, nonce, method, path, body ? body : "");
+    char *p = message;
+    for (size_t i = 0; i < 5; i++) {
+        if (i) *p++ = '.';
+        memcpy(p, parts[i], lens[i]);
+        p += lens[i];
+    }
+    *p = '\0';
 
     /* Generate HMAC-SHA256 */
     unsigned char hmac[EVP_MAX_MD_SIZE];
     unsigned int hmac_len = ob_sign_hmac(ctx, secret, (unsigned char *)message,
-                                         strlen(message), hmac);
+                                         msg_len, hmac);
 
     /* Clear message buffer */
     explicit_bzero(message, msg_len + 1);
