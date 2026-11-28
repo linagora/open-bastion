@@ -1391,3 +1391,46 @@ replace ||     response->user = strdup(json_object_get_string(val));\n    if (!r
 suite   || tests/test_ob_client.sh
 why     || #431: the authorize parser's own copy of the same rule; the verify
 why     || entry above does not reach it.
+
+id      || b64-url-trailing-bits-zero
+file    || src/str_utils.c
+search  || (tail == 2 ? (b & 0x0f) : (c & 0x03)) != 0
+replace || 0
+suite   || tests/test_ob_b64.sh
+why     || #481: the unused low bits of a base64url tail must be zero, so a
+why     || JWS segment has one accepted encoding. Without the check every
+why     || signed answer gets several spellings and nothing visible breaks.
+
+id      || b64-std-length-multiple-of-4
+file    || src/str_utils.c
+search  || if (inlen % 4 != 0) return NULL;
+replace || if (0) return NULL;
+suite   || tests/test_ob_b64.sh
+why     || #181, #480: an SSH blob is padded base64, its length a multiple of
+why     || 4; a partial group let through is read, and written, past its
+why     || buffer.
+
+id      || b64-std-padding-two-assumed
+file    || src/str_utils.c
+search  || tail = s[inlen - 2] == '=' ? 2 : 3;
+replace || tail = 2;
+suite   || tests/test_ob_ssh_key_blob.sh
+why     || #181, #480: one '=' leaves three data characters in the last group;
+why     || read as two, a character is never checked and a byte of the key
+why     || material is dropped.
+
+id      || b64-std-padding-one-assumed
+file    || src/str_utils.c
+search  || tail = s[inlen - 2] == '=' ? 2 : 3;
+replace || tail = 3;
+suite   || tests/test_ob_ssh_key_blob.sh
+why     || #181, #480: two '=' leave two data characters; read as three, a '='
+why     || meets the table and a valid blob is refused, or a byte is invented.
+
+id      || b64-tables-swapped
+file    || src/str_utils.c
+search  || mode == STR_B64_URL_UNPADDED ? b64_url_table : b64_std_table
+replace || mode == STR_B64_URL_UNPADDED ? b64_std_table : b64_url_table
+suite   || tests/test_ob_b64.sh
+why     || #480, #481: each grammar has its own alphabet; "+/" in a JWS segment
+why     || or "-_" in an SSH blob must be refused, not decoded.
