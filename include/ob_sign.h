@@ -62,6 +62,39 @@ void ob_sign_compute(const char *secret,
                      size_t sig_size);
 
 /*
+ * A prepared HMAC-SHA256 for a caller that signs more than once (#482).
+ *
+ * ob_sign_compute() goes through OpenSSL's one-shot HMAC(), which looks the
+ * MAC and the digest up in the provider store on every call. A context fetches
+ * them once; ob_sign_compute_ctx() then only copies it. The signature is the
+ * same, byte for byte.
+ *
+ * Owned by the caller: create it with the object that signs (ob_client_init)
+ * and free it with that object, never from a library destructor -- at exit
+ * those run after OpenSSL has cleaned itself up. ob_sign_ctx_new() returns
+ * NULL when OpenSSL cannot provide it; that is not an error, since NULL is
+ * also what ob_sign_compute_ctx() accepts for "use the one-shot path".
+ *
+ * The context is only read while signing, so it may be shared by threads that
+ * do not free it meanwhile. ob_sign_ctx_free(NULL) is a no-op.
+ */
+typedef struct ob_sign_ctx ob_sign_ctx_t;
+
+ob_sign_ctx_t *ob_sign_ctx_new(void);
+void ob_sign_ctx_free(ob_sign_ctx_t *ctx);
+
+/* ob_sign_compute() through `ctx`; a NULL ctx is ob_sign_compute() itself. */
+void ob_sign_compute_ctx(const ob_sign_ctx_t *ctx,
+                         const char *secret,
+                         long timestamp,
+                         const char *nonce,
+                         const char *method,
+                         const char *path,
+                         const char *body,
+                         char *signature,
+                         size_t sig_size);
+
+/*
  * Read request_signing_secret out of an openbastion.conf-style file.
  *
  * Returns 0 and sets *secret (caller frees) when the key is present and

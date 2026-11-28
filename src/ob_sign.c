@@ -21,8 +21,10 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <openssl/core_names.h>
 #include <openssl/hmac.h>
 #include <openssl/evp.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 #include "ob_sign.h"
@@ -69,6 +71,116 @@ void ob_sign_generate_nonce(char *nonce, size_t size)
 }
 
 /*
+ * The HMAC template (#482). HMAC() is EVP_Q_mac() under OpenSSL 3: every call
+ * fetches the HMAC implementation and SHA-256 from the provider store (taking
+ * its lock), builds a MAC context, parses the digest parameter, then frees it
+ * all -- about a quarter of the cost of a signature. The template holds the
+ * fetched MAC with digest=SHA256 already set and no key; a signature dup's it,
+ * which copies the prepared state without fetching or parsing anything.
+ *
+ * Same algorithm, library context and properties as HMAC(EVP_sha256(), ...):
+ * the default libctx (NULL), no property query, digest "SHA256".
+ *
+ * Its lifetime is the owner's, never the process's. A process-wide object
+ * released by a library destructor would be released after OPENSSL_cleanup()
+ * has run from atexit() -- ld.so runs the destructors of the shared objects,
+ * the PAM and NSS modules among them, after the atexit handlers -- that is,
+ * into a libcrypto already torn down. An object owned by an ob_client_t is
+ * released by ob_client_destroy(), while its caller is still running.
+ */
+struct ob_sign_ctx {
+    EVP_MAC_CTX *tpl;   /* HMAC, digest=SHA256, no key; never initialised */
+};
+
+ob_sign_ctx_t *ob_sign_ctx_new(void)
+{
+    ob_sign_ctx_t *ctx = calloc(1, sizeof(*ctx));
+    if (!ctx) return NULL;
+
+    EVP_MAC *mac = EVP_MAC_fetch(NULL, "HMAC", NULL);
+    if (!mac) {
+        free(ctx);
+        return NULL;
+    }
+    /* The context holds its own reference to the MAC. */
+    ctx->tpl = EVP_MAC_CTX_new(mac);
+    EVP_MAC_free(mac);
+    if (!ctx->tpl) {
+        free(ctx);
+        return NULL;
+    }
+
+    char digest[] = "SHA256";
+    OSSL_PARAM params[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_MAC_PARAM_DIGEST, digest, 0),
+        OSSL_PARAM_construct_end()
+    };
+    /*
+     * Probe the dup once here: a provider that cannot copy a context with no
+     * key yet then makes this return NULL -- and its owner take the one-shot
+     * path -- instead of failing over to it on every signature.
+     */
+    EVP_MAC_CTX *probe = NULL;
+    if (EVP_MAC_CTX_set_params(ctx->tpl, params) != 1
+        || !(probe = EVP_MAC_CTX_dup(ctx->tpl))) {
+        EVP_MAC_CTX_free(ctx->tpl);
+        free(ctx);
+        return NULL;
+    }
+    EVP_MAC_CTX_free(probe);
+
+    return ctx;
+}
+
+void ob_sign_ctx_free(ob_sign_ctx_t *ctx)
+{
+    if (!ctx) return;
+    EVP_MAC_CTX_free(ctx->tpl);
+    free(ctx);
+}
+
+/*
+ * HMAC-SHA256 of `message` under `secret` into `out` (EVP_MAX_MD_SIZE bytes).
+ * Returns the length written, 0 on failure.
+ *
+ * Thread safety: the template is only ever read. EVP_MAC_CTX_dup() takes it as
+ * const, and each signature then keys and feeds its own copy; openssl-threads(7)
+ * treats such read-only use of a shared object as safe. The current owner does
+ * not even rely on that: an ob_client_t also holds a CURL easy handle, which
+ * must not be used by two threads at once, so one client -- and its template --
+ * serves one thread at a time. The NSS module (nscd's threads) keeps no
+ * long-lived client and passes no template.
+ */
+static unsigned int ob_sign_hmac(const ob_sign_ctx_t *ctx, const char *secret,
+                                 const unsigned char *message, size_t msg_len,
+                                 unsigned char *out)
+{
+    size_t key_len = strlen(secret);
+
+    if (ctx && ctx->tpl) {
+        EVP_MAC_CTX *c = EVP_MAC_CTX_dup(ctx->tpl);
+        if (c) {
+            size_t n = 0;
+            int ok = EVP_MAC_init(c, (const unsigned char *)secret, key_len,
+                                  NULL) == 1
+                     && EVP_MAC_update(c, message, msg_len) == 1
+                     && EVP_MAC_final(c, out, &n, EVP_MAX_MD_SIZE) == 1;
+            /* The keyed state is cleansed by the provider's free. */
+            EVP_MAC_CTX_free(c);
+            if (ok && n > 0) return (unsigned int)n;
+            explicit_bzero(out, EVP_MAX_MD_SIZE);
+        }
+        /* Fall back: the one-shot call computes the very same bytes. */
+    }
+
+    unsigned int n = 0;
+    if (!HMAC(EVP_sha256(), secret, (int)key_len, message, msg_len, out, &n)) {
+        return 0;
+    }
+    return n;
+}
+
+/*
  * Security (#188): the nonce MUST be part of the signed message. It is sent
  * in its own X-Nonce header for the server's replay window; if it were left
  * out of the HMAC an attacker could replay a captured request with a fresh
@@ -82,6 +194,20 @@ void ob_sign_compute(const char *secret,
                      const char *body,
                      char *signature,
                      size_t sig_size)
+{
+    ob_sign_compute_ctx(NULL, secret, timestamp, nonce, method, path, body,
+                        signature, sig_size);
+}
+
+void ob_sign_compute_ctx(const ob_sign_ctx_t *ctx,
+                         const char *secret,
+                         long timestamp,
+                         const char *nonce,
+                         const char *method,
+                         const char *path,
+                         const char *body,
+                         char *signature,
+                         size_t sig_size)
 {
     /*
      * `!*secret` as well as `!secret`: an empty key is not a secret. HMAC over
@@ -127,11 +253,8 @@ void ob_sign_compute(const char *secret,
 
     /* Generate HMAC-SHA256 */
     unsigned char hmac[EVP_MAX_MD_SIZE];
-    unsigned int hmac_len = 0;
-
-    unsigned char *result = HMAC(EVP_sha256(), secret, strlen(secret),
-                                  (unsigned char *)message, strlen(message),
-                                  hmac, &hmac_len);
+    unsigned int hmac_len = ob_sign_hmac(ctx, secret, (unsigned char *)message,
+                                         strlen(message), hmac);
 
     /* Clear message buffer */
     explicit_bzero(message, msg_len + 1);
@@ -140,8 +263,9 @@ void ob_sign_compute(const char *secret,
     }
 
     /* Check HMAC result */
-    if (!result) {
+    if (hmac_len == 0) {
         signature[0] = '\0';
+        explicit_bzero(hmac, sizeof(hmac));
         return;
     }
 

@@ -125,6 +125,134 @@ static void test_vectors(void)
     CHECK(strlen(sig) == 64, "a body past the stack buffer still signs");
 }
 
+/*
+ * The prepared HMAC (#482) and the memcpy join (#483) must not move a single
+ * byte. Every vector is checked three ways: the one-shot path, the context
+ * path, and against a digest from the portal's Digest::SHA (same one-liner as
+ * above). The 82-byte prefix "1700000000.<NONCE>.POST./pam/heartbeat." puts
+ * a 429-byte body at msg_len 511 (the last stack message) and a 430-byte one
+ * at 512 (the first heap message).
+ */
+struct ctx_vector {
+    const char *secret;
+    long        ts;
+    const char *method;
+    const char *path;
+    char        body_fill;   /* 0: use body */
+    size_t      body_len;
+    const char *body;
+    const char *expected;
+    const char *name;
+    const char *nonce;       /* NULL: NONCE */
+};
+
+static const struct ctx_vector CTX_VECTORS[] = {
+    { "s3cr#t key", 1700000000, "POST", "/pam/heartbeat", 0, 0, "{\"a\":1}",
+      "0e832c0c99a587840e607ff8d331aafc7ecb67157beb7751c474412468d74dcc",
+      "reference vector" },
+    { "s3cr#t key", 1700000000, "POST", "/pam/heartbeat", 0, 0, "",
+      "2322d750c4750015b5cbbb37626816e75dadcd7c9d625cc0f723f4d1775fc607",
+      "empty body" },
+    { "s3cr#t key", 1700000000, "POST", "/pam/heartbeat", 0, 0, NULL,
+      "2322d750c4750015b5cbbb37626816e75dadcd7c9d625cc0f723f4d1775fc607",
+      "NULL body" },
+    { "s3cr#t key", 1700000000, "POST", "/pam/heartbeat", 'y', 429, NULL,
+      "d3a6fc8669b938195f2f02e842f32b933ccba0702a71c76e1465980db9c23b85",
+      "last message on the stack (msg_len 511)" },
+    { "s3cr#t key", 1700000000, "POST", "/pam/heartbeat", 'y', 430, NULL,
+      "b7801d7f189da2e3cc95fe17b87e65e12ff3687b7ebd9ea781f73c6107ecc133",
+      "first message on the heap (msg_len 512)" },
+    { "s3cr#t key", 1700000000, "POST", "/pam/heartbeat", 'x', 899, NULL,
+      "17f67b7ebe5c169e513999ba95daaec7c0a1b533df925e1317038639bbede841",
+      "long body on the heap" },
+    /* A key longer than the SHA-256 block is hashed first: a different
+     * branch of the HMAC key schedule, through EVP_MAC_init this time. */
+    { "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+      "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      1700000000, "POST", "/pam/heartbeat", 0, 0, "{\"a\":1}",
+      "b8bb827cf5d2190515bea8d1b91562c6e5817c5f20456c98fd1d414377c6858b",
+      "key longer than a block" },
+    /* A negative timestamp still formats as %ld does. */
+    { "s3cr#t key", -5, "GET", "/p", 0, 0, NULL,
+      "36cc7eb52afd987d9d777d21527b915d4bd28924bff374a1bbeb72a630103415",
+      "negative timestamp, short parts", "n" },
+};
+
+static void test_ctx_matches_one_shot(void)
+{
+    printf("ob_sign_compute_ctx (#482, #483):\n");
+
+    ob_sign_ctx_t *ctx = ob_sign_ctx_new();
+    CHECK(ctx != NULL, "a context can be prepared");
+
+    for (size_t i = 0; i < sizeof(CTX_VECTORS) / sizeof(CTX_VECTORS[0]); i++) {
+        const struct ctx_vector *v = &CTX_VECTORS[i];
+        char filled[1024];
+        const char *body = v->body;
+        if (v->body_fill) {
+            memset(filled, v->body_fill, v->body_len);
+            filled[v->body_len] = '\0';
+            body = filled;
+        }
+        const char *nonce = v->nonce ? v->nonce : NONCE;
+
+        char one[OB_SIGN_SIGNATURE_SIZE], via[OB_SIGN_SIGNATURE_SIZE];
+        memset(one, 'A', sizeof(one));
+        memset(via, 'B', sizeof(via));
+        ob_sign_compute(v->secret, v->ts, nonce, v->method, v->path, body,
+                        one, sizeof(one));
+        ob_sign_compute_ctx(ctx, v->secret, v->ts, nonce, v->method, v->path,
+                            body, via, sizeof(via));
+        if (strcmp(one, v->expected) != 0 || strcmp(via, v->expected) != 0) {
+            printf("    one-shot %s\n    context  %s\n    expected %s\n",
+                   one, via, v->expected);
+        }
+        char name[128];
+        snprintf(name, sizeof(name), "%s: one-shot matches Digest::SHA", v->name);
+        CHECK(strcmp(one, v->expected) == 0, name);
+        snprintf(name, sizeof(name), "%s: context matches Digest::SHA", v->name);
+        CHECK(strcmp(via, v->expected) == 0, name);
+    }
+
+    /* The template is not consumed: it signs again, the same, many times,
+     * and alternating keys does not leak one key into the next signature. */
+    int stable = 1;
+    for (int i = 0; i < 50 && stable; i++) {
+        char a[OB_SIGN_SIGNATURE_SIZE], b[OB_SIGN_SIGNATURE_SIZE];
+        ob_sign_compute_ctx(ctx, "other key", 1700000000, NONCE, "POST",
+                            "/pam/heartbeat", "{\"a\":1}", b, sizeof(b));
+        ob_sign_compute_ctx(ctx, SECRET, 1700000000, NONCE, "POST",
+                            "/pam/heartbeat", "{\"a\":1}", a, sizeof(a));
+        stable = strcmp(a, CTX_VECTORS[0].expected) == 0
+                 && strlen(b) == 64 && strcmp(a, b) != 0;
+    }
+    CHECK(stable, "the template is reusable and holds no key between calls");
+
+    /* A NULL context is the one-shot path. */
+    char n[OB_SIGN_SIGNATURE_SIZE];
+    ob_sign_compute_ctx(NULL, SECRET, 1700000000, NONCE, "POST",
+                        "/pam/heartbeat", "{\"a\":1}", n, sizeof(n));
+    CHECK(strcmp(n, CTX_VECTORS[0].expected) == 0, "a NULL context signs as one-shot");
+
+    /* The failure rules are the same through a context. */
+    char sig[OB_SIGN_SIGNATURE_SIZE];
+    memset(sig, 'A', sizeof(sig));
+    ob_sign_compute_ctx(ctx, NULL, 1, NONCE, "POST", "/x", "", sig, sizeof(sig));
+    CHECK(sig[0] == '\0', "context: no secret yields an empty signature");
+    memset(sig, 'A', sizeof(sig));
+    ob_sign_compute_ctx(ctx, "", 1, NONCE, "POST", "/x", "", sig, sizeof(sig));
+    CHECK(sig[0] == '\0', "context: an empty secret counts as absent");
+    memset(sig, 'A', sizeof(sig));
+    ob_sign_compute_ctx(ctx, SECRET, 1, "", "POST", "/x", "", sig, sizeof(sig));
+    CHECK(sig[0] == '\0', "context: empty nonce yields an empty signature");
+    memset(sig, 'A', sizeof(sig));
+    ob_sign_compute_ctx(ctx, SECRET, 1, NONCE, "POST", "/x", "", sig, 8);
+    CHECK(sig[0] == '\0', "context: a buffer too small yields an empty signature");
+
+    ob_sign_ctx_free(ctx);
+    ob_sign_ctx_free(NULL);
+}
+
 static void test_failures_are_empty(void)
 {
     char sig[OB_SIGN_SIGNATURE_SIZE];
@@ -356,6 +484,7 @@ int main(void)
     }
 
     test_vectors();
+    test_ctx_matches_one_shot();
     test_failures_are_empty();
     test_nonce();
     test_load_secret(dir);
