@@ -13,6 +13,7 @@
 #include <openssl/evp.h>
 
 #include "ssh_key_policy.h"
+#include "str_utils.h"
 
 /* Default minimum key sizes */
 #define DEFAULT_MIN_RSA_BITS   2048
@@ -432,63 +433,20 @@ bool ssh_key_policy_check_key(const ssh_key_policy_t *policy,
  * (_parseSshPubKey / _mpintBits); keep the two in sync.
  * ------------------------------------------------------------------------ */
 
-static int b64_value(char c)
-{
-    if (c >= 'A' && c <= 'Z') return c - 'A';
-    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-    if (c >= '0' && c <= '9') return c - '0' + 52;
-    if (c == '+') return 62;
-    if (c == '/') return 63;
-    return -1;
-}
-
 /*
- * Strict base64 decoder: rejects whitespace and any character outside the
- * standard alphabet (the spool writer already filters; this is defence in
- * depth). Returns a malloc'd buffer, or NULL.
+ * Strict base64 (str_b64_decode(), STR_B64_STD_PADDED): whitespace, any
+ * character outside the standard alphabet, a length that is not a multiple of
+ * 4 and any '=' but one or two at the very end are refused (the spool writer
+ * already filters; this is defence in depth, #181). The blob is a C string,
+ * so it ends at its first NUL. Returns a malloc'd buffer, or NULL.
  */
-static unsigned char *b64_decode(const char *s, size_t *out_len)
+static unsigned char *blob_b64_decode(const char *s, size_t *out_len)
 {
     if (!s || !out_len) return NULL;
 
     size_t len = strlen(s);
-    if (len == 0 || len > SSH_KEY_BLOB_B64_MAX || (len % 4) != 0) return NULL;
-
-    /* Padding: at most two '=', only at the very end */
-    size_t pad = 0;
-    while (pad < 2 && len > pad && s[len - 1 - pad] == '=') pad++;
-    for (size_t i = 0; i < len - pad; i++) {
-        if (b64_value(s[i]) < 0) return NULL;
-    }
-
-    size_t out_cap = (len / 4) * 3;
-    unsigned char *out = malloc(out_cap ? out_cap : 1);
-    if (!out) return NULL;
-
-    size_t o = 0;
-    for (size_t i = 0; i + 3 < len; i += 4) {
-        int v0 = b64_value(s[i]);
-        int v1 = b64_value(s[i + 1]);
-        int v2 = s[i + 2] == '=' ? 0 : b64_value(s[i + 2]);
-        int v3 = s[i + 3] == '=' ? 0 : b64_value(s[i + 3]);
-        if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) {
-            free(out);
-            return NULL;
-        }
-        unsigned int triple = ((unsigned int)v0 << 18) | ((unsigned int)v1 << 12) |
-                              ((unsigned int)v2 << 6)  | (unsigned int)v3;
-        out[o++] = (unsigned char)((triple >> 16) & 0xFF);
-        out[o++] = (unsigned char)((triple >> 8) & 0xFF);
-        out[o++] = (unsigned char)(triple & 0xFF);
-    }
-    if (o < pad) {
-        free(out);
-        return NULL;
-    }
-    o -= pad;
-
-    *out_len = o;
-    return out;
+    if (len == 0 || len > SSH_KEY_BLOB_B64_MAX) return NULL;
+    return str_b64_decode(s, len, STR_B64_STD_PADDED, out_len);
 }
 
 /* Minimal cursor over an SSH wire-format buffer. */
@@ -595,7 +553,7 @@ bool ssh_key_blob_info(const char *blob_b64,
     if (!blob_b64 || !*blob_b64) return false;
 
     size_t raw_len = 0;
-    unsigned char *raw = b64_decode(blob_b64, &raw_len);
+    unsigned char *raw = blob_b64_decode(blob_b64, &raw_len);
     if (!raw) return false;
 
     bool ok = false;
@@ -707,7 +665,7 @@ bool ssh_key_blob_fingerprint(const char *blob_b64, const char *hash,
     }
 
     size_t raw_len = 0;
-    unsigned char *raw = b64_decode(blob_b64, &raw_len);
+    unsigned char *raw = blob_b64_decode(blob_b64, &raw_len);
     if (!raw) return false;
 
     bool ok = false;
