@@ -902,7 +902,7 @@ int ob_verify_token(ob_client_t *client,
 
     /* Read the answer (extracted for unit testing the response contract).
      * A NULL tree, a plain answer that is not JSON, is reported there. */
-    int prc = ob_parse_verify_json(json, response,
+    int prc = ob_parse_verify_tree(json, response,
                                    client->error, sizeof(client->error));
     json_object_put(json);
     if (prc == 0 && anonymous && response->active) {
@@ -915,13 +915,14 @@ int ob_verify_token(ob_client_t *client,
 int ob_parse_verify_response(const char *body, ob_response_t *response,
                              char *err, size_t errlen)
 {
+    if (!err) errlen = 0;  /* snprintf(NULL, 0, ...) writes nothing */
     if (!body || !response) {
-        if (err && errlen) snprintf(err, errlen, "Invalid parameters");
+        snprintf(err, errlen, "Invalid parameters");
         return -1;
     }
 
     struct json_object *json = json_tokener_parse(body);
-    int rc = ob_parse_verify_json(json, response, err, errlen);
+    int rc = ob_parse_verify_tree(json, response, err, errlen);
     json_object_put(json);
     return rc;
 }
@@ -930,11 +931,12 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
  * The tree stays the caller's: everything kept in *response is a copy, so
  * the caller may drop the tree as soon as this returns.
  */
-int ob_parse_verify_json(struct json_object *json, ob_response_t *response,
-                         char *err, size_t errlen)
+int ob_parse_verify_tree(const struct json_object *json,
+                         ob_response_t *response, char *err, size_t errlen)
 {
+    if (!err) errlen = 0;  /* snprintf(NULL, 0, ...) writes nothing */
     if (!response) {
-        if (err && errlen) snprintf(err, errlen, "Invalid parameters");
+        snprintf(err, errlen, "Invalid parameters");
         return -1;
     }
     memset(response, 0, sizeof(*response));
@@ -1357,7 +1359,7 @@ static int ob_authorize_user_internal(ob_client_t *client,
     }
 
     /* As for /pam/verify: a NULL tree is reported as invalid JSON there. */
-    int prc = ob_parse_authorize_json(json, response,
+    int prc = ob_parse_authorize_tree(json, response,
                                       client->error, sizeof(client->error));
     json_object_put(json);
     if (prc == 0 && anonymous && response->authorized) {
@@ -1370,23 +1372,25 @@ static int ob_authorize_user_internal(ob_client_t *client,
 int ob_parse_authorize_response(const char *body, ob_response_t *response,
                                 char *err, size_t errlen)
 {
+    if (!err) errlen = 0;  /* snprintf(NULL, 0, ...) writes nothing */
     if (!body || !response) {
-        if (err && errlen) snprintf(err, errlen, "Invalid parameters");
+        snprintf(err, errlen, "Invalid parameters");
         return -1;
     }
 
     struct json_object *json = json_tokener_parse(body);
-    int rc = ob_parse_authorize_json(json, response, err, errlen);
+    int rc = ob_parse_authorize_tree(json, response, err, errlen);
     json_object_put(json);
     return rc;
 }
 
-/* As ob_parse_verify_json(), the tree stays the caller's. */
-int ob_parse_authorize_json(struct json_object *json, ob_response_t *response,
-                            char *err, size_t errlen)
+/* As ob_parse_verify_tree(), the tree stays the caller's. */
+int ob_parse_authorize_tree(const struct json_object *json,
+                            ob_response_t *response, char *err, size_t errlen)
 {
+    if (!err) errlen = 0;  /* snprintf(NULL, 0, ...) writes nothing */
     if (!response) {
-        if (err && errlen) snprintf(err, errlen, "Invalid parameters");
+        snprintf(err, errlen, "Invalid parameters");
         return -1;
     }
     memset(response, 0, sizeof(*response));

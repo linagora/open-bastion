@@ -100,11 +100,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in between (dropped connection, Ctrl-C, a token that ran out) used to leave
   the host with a configuration under which certificate logins failed, and
   nothing left on it could become root to repair it (#377).
-- The PAM module reads a signed portal answer from the tree the signature
-  check already parsed, instead of turning it back into text and parsing it a
-  second time. Each signed `/pam/authorize`, `/pam/verify` and heartbeat
-  refresh now costs one JSON parse instead of two; the answer is checked the
-  same way and gives the same result (#479).
 
 ### Fixed
 

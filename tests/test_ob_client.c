@@ -20,6 +20,7 @@
 #include <json-c/json.h>
 
 #include "ob_client.h"
+#include "ob_response_test.h"
 
 /* Test counter */
 static int tests_run = 0;
@@ -790,45 +791,6 @@ static void test_authorize_missing_authorized(void)
  * body, and leave it to the caller.
  */
 
-static bool same_str(const char *a, const char *b)
-{
-    return (!a && !b) || (a && b && strcmp(a, b) == 0);
-}
-
-static bool same_list(char **a, size_t na, char **b, size_t nb)
-{
-    if (na != nb || (!a) != (!b)) return false;
-    for (size_t i = 0; i < na; i++) {
-        if (!same_str(a[i], b[i])) return false;
-    }
-    return true;
-}
-
-/* Every field a parser may set. */
-static bool same_response(const ob_response_t *a, const ob_response_t *b)
-{
-    return a->active == b->active && a->authorized == b->authorized
-        && same_str(a->user, b->user) && same_str(a->reason, b->reason)
-        && same_str(a->scope, b->scope) && same_str(a->gecos, b->gecos)
-        && same_str(a->shell, b->shell) && same_str(a->home, b->home)
-        && a->expires_in == b->expires_in
-        && same_list(a->groups, a->groups_count, b->groups, b->groups_count)
-        && same_list(a->managed_groups, a->managed_groups_count,
-                     b->managed_groups, b->managed_groups_count)
-        && a->has_permissions == b->has_permissions
-        && a->permissions.sudo_allowed == b->permissions.sudo_allowed
-        && a->permissions.sudo_nopasswd == b->permissions.sudo_nopasswd
-        && same_str(a->bastion_voucher, b->bastion_voucher)
-        && a->bastion_voucher_expires_in == b->bastion_voucher_expires_in
-        && a->has_offline == b->has_offline
-        && a->offline.enabled == b->offline.enabled
-        && a->offline.ttl == b->offline.ttl
-#ifdef ENABLE_DESKTOP_SSO  /* Desktop SSO features only: see CONTRIBUTING.md */
-        && same_str(a->offline.verifier, b->offline.verifier)
-#endif /* ENABLE_DESKTOP_SSO */
-        ;
-}
-
 /*
  * Who takes and drops references to the tree. json-c has no public refcount
  * getter, json_object_put()'s return value does not tell a freed object (0.19
@@ -836,74 +798,129 @@ static bool same_response(const ob_response_t *a, const ob_response_t *b)
  * json_object_set_userdata() made 0.19's json_object_put() crash. So the
  * test binary defines json_object_get() and json_object_put() itself:
  * ob_client.c is linked into it and binds to these, which count the calls
- * made on the watched tree and hand every call over to libjson-c's own.
+ * made on the watched tree and forward every call to libjson-c's own, found
+ * with dlsym(RTLD_NEXT).
+ *
+ * That needs a shared libjson-c. The definitions are weak, so a static one
+ * links and wins; the probe in ownership_probe() then sees that the calls do
+ * not come through here, or dlsym() finds nothing, and the ownership
+ * assertions are skipped (reported as SKIP) while every other assertion of
+ * the file still runs. Nothing aborts: with no libjson-c to forward to, the
+ * wrappers leak instead of freeing.
+ *
+ * json_tokener_parse() must run outside the watched window, and so must
+ * anything else that is not the parser under test: libjson-c's own calls
+ * are counted too when they reach the wrappers, and a window left open could
+ * match a new object allocated at a freed tree's address. parse_unwatched()
+ * checks that the window is closed.
  */
+extern __typeof__(json_object_get) json_object_get __attribute__((weak));
+extern __typeof__(json_object_put) json_object_put __attribute__((weak));
+
 static struct json_object *g_watched;
 static int g_watched_gets, g_watched_puts;
+static struct json_object *(*g_real_get)(struct json_object *);
+static int (*g_real_put)(struct json_object *);
+static bool g_resolved;
+static bool g_counting;       /* the ownership assertions are live */
+static int g_window_errors;   /* a parse ran inside the watched window */
 
-static void *json_c_symbol(const char *name)
+static void resolve_json_c(void)
 {
-    void *sym = dlsym(RTLD_NEXT, name);
-    if (!sym) {
-        fprintf(stderr, "cannot find libjson-c's %s\n", name);
-        abort();
+    if (g_resolved) return;
+    g_resolved = true;
+    *(void **)&g_real_get = dlsym(RTLD_NEXT, "json_object_get");
+    *(void **)&g_real_put = dlsym(RTLD_NEXT, "json_object_put");
+    /* Both or neither: a put that frees after a get that did not count
+     * would free a tree still in use. */
+    if (!g_real_get || !g_real_put) {
+        g_real_get = NULL;
+        g_real_put = NULL;
     }
-    return sym;
-}
-
-static struct json_object *real_json_object_get(struct json_object *obj)
-{
-    static struct json_object *(*fn)(struct json_object *);
-    if (!fn) *(void **)&fn = json_c_symbol("json_object_get");
-    return fn(obj);
-}
-
-static int real_json_object_put(struct json_object *obj)
-{
-    static int (*fn)(struct json_object *);
-    if (!fn) *(void **)&fn = json_c_symbol("json_object_put");
-    return fn(obj);
 }
 
 struct json_object *json_object_get(struct json_object *obj)
 {
+    resolve_json_c();
     if (obj && obj == g_watched) g_watched_gets++;
-    return real_json_object_get(obj);
+    return g_real_get ? g_real_get(obj) : obj;
 }
 
 int json_object_put(struct json_object *obj)
 {
+    resolve_json_c();
     if (obj && obj == g_watched) g_watched_puts++;
-    return real_json_object_put(obj);
+    return g_real_put ? g_real_put(obj) : 0;
+}
+
+/* Whether the calls of this binary reach the wrappers above. */
+static void ownership_probe(void)
+{
+    resolve_json_c();
+    struct json_object *probe = json_tokener_parse("[]");
+    g_watched = probe;
+    g_watched_gets = g_watched_puts = 0;
+    json_object_get(probe);
+    json_object_put(probe);
+    bool seen = g_watched_gets == 1 && g_watched_puts == 1;
+    g_watched = NULL;
+    json_object_put(probe);
+
+    g_counting = probe && seen && g_real_get && g_real_put;
+    if (!g_counting) {
+        printf("  SKIP: tree ownership assertions: json_object_get/put cannot "
+               "be interposed here (static or locally bound libjson-c)\n");
+    }
+}
+
+/* json_tokener_parse(), with the watched window closed. */
+static struct json_object *parse_unwatched(const char *body)
+{
+    if (g_watched) g_window_errors++;
+    return json_tokener_parse(body);
 }
 
 /*
- * Watch the caller's tree. An extra reference keeps it alive even under a
- * parser that drops the caller's, so the check never reads freed memory.
+ * Watch the caller's tree. The extra reference, taken before the window
+ * opens, keeps it alive even under a parser that drops the caller's, so the
+ * check never reads freed memory.
  */
 static void watch_tree(struct json_object *tree)
 {
-    real_json_object_get(tree);
+    if (g_watched) g_window_errors++;
+    json_object_get(tree);
     g_watched = tree;
     g_watched_gets = g_watched_puts = 0;
 }
 
 /*
- * True when the parser neither dropped the caller's reference nor kept one
- * of its own. Then releases the tree, whatever the parser did.
+ * Close the window. True when the parser neither dropped the caller's
+ * reference nor kept one of its own, or when that cannot be told (SKIP).
  */
-static bool caller_still_owns(struct json_object *tree)
+static bool close_window(void)
 {
     g_watched = NULL;
-    bool untouched = g_watched_gets == 0 && g_watched_puts == 0;
+    return (g_watched_gets == 0 && g_watched_puts == 0) || !g_counting;
+}
+
+/* Drop every reference left on a watched tree, whatever the parser did. */
+static void release_tree(struct json_object *tree)
+{
     for (int refs = 2 + g_watched_gets - g_watched_puts; refs > 0; refs--) {
-        real_json_object_put(tree);
+        json_object_put(tree);
     }
-    return untouched;
+}
+
+static bool caller_still_owns(struct json_object *tree)
+{
+    bool owned = close_window();
+    release_tree(tree);
+    return owned;
 }
 
 typedef int (*body_parser_t)(const char *, ob_response_t *, char *, size_t);
-typedef int (*tree_parser_t)(struct json_object *, ob_response_t *, char *, size_t);
+typedef int (*tree_parser_t)(const struct json_object *, ob_response_t *,
+                             char *, size_t);
 
 /*
  * Parse `body` both ways. 1 when the tree parser gave the same rc, the same
@@ -919,17 +936,18 @@ static int tree_matches_body(body_parser_t by_body, tree_parser_t by_tree,
 
     int rcb = by_body(body, &rb, eb, sizeof(eb));
 
-    struct json_object *tree = json_tokener_parse(body);
+    struct json_object *tree = parse_unwatched(body);
     if (tree) watch_tree(tree);
     int rct = by_tree(tree, &rt, et, sizeof(et));
     bool owned = !tree || caller_still_owns(tree);
     /* The tree is gone: what rt holds must be copies (ASan or valgrind see a
-     * read of freed memory in same_response() otherwise). */
+     * read of freed memory in ob_test_same_response() otherwise). */
 
-    bool ok = owned && rcb == expect_rc && rct == expect_rc
+    bool ok = owned && g_window_errors == 0
+        && rcb == expect_rc && rct == expect_rc
         && strcmp(eb, et) == 0
         && (!expect_err || strcmp(et, expect_err) == 0)
-        && same_response(&rb, &rt);
+        && ob_test_same_response(&rb, &rt);
     if (!ok) {
         printf("\n    body %s: rc %d/%d, err '%s'/'%s', owned %d ",
                body, rcb, rct, eb, et, owned);
@@ -939,7 +957,7 @@ static int tree_matches_body(body_parser_t by_body, tree_parser_t by_tree,
     return ok;
 }
 
-static void test_verify_json_matches_string(void)
+static void test_verify_tree_matches_string(void)
 {
     TEST("verify on a tree: same result as on the body, tree left to the caller");
 
@@ -969,7 +987,7 @@ static void test_verify_json_matches_string(void)
         { "null", -1, "Invalid JSON response" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
-        if (!tree_matches_body(ob_parse_verify_response, ob_parse_verify_json,
+        if (!tree_matches_body(ob_parse_verify_response, ob_parse_verify_tree,
                                cases[i].body, cases[i].rc, cases[i].err)) {
             FAIL("the tree parser differs from the body parser");
             return;
@@ -978,7 +996,7 @@ static void test_verify_json_matches_string(void)
     PASS();
 }
 
-static void test_authorize_json_matches_string(void)
+static void test_authorize_tree_matches_string(void)
 {
     TEST("authorize on a tree: same result as on the body, tree left to the caller");
 
@@ -1005,7 +1023,7 @@ static void test_authorize_json_matches_string(void)
         { "not json at all", -1, "Invalid JSON response" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
-        if (!tree_matches_body(ob_parse_authorize_response, ob_parse_authorize_json,
+        if (!tree_matches_body(ob_parse_authorize_response, ob_parse_authorize_tree,
                                cases[i].body, cases[i].rc, cases[i].err)) {
             FAIL("the tree parser differs from the body parser");
             return;
@@ -1018,18 +1036,19 @@ static void test_authorize_json_matches_string(void)
  * What the tree parser keeps outlives the tree, and it does not point into
  * it: the caller drops the tree right after the call.
  */
-static void test_authorize_json_copies(void)
+static void test_authorize_tree_copies(void)
 {
     TEST("authorize on a tree: the response outlives the tree");
 
     static const char body[] =
         "{\"authorized\":true,\"user\":\"dwho\",\"groups\":[\"ops\"],"
         "\"bastion_voucher\":\"secret-voucher\"}";
-    struct json_object *tree = json_tokener_parse(body);
+    struct json_object *tree = parse_unwatched(body);
     watch_tree(tree);
     ob_response_t r;
     char err[256] = {0};
-    int rc = ob_parse_authorize_json(tree, &r, err, sizeof(err));
+    int rc = ob_parse_authorize_tree(tree, &r, err, sizeof(err));
+    bool owned = close_window() && g_window_errors == 0;
 
     /* watch_tree()'s reference keeps the tree readable whatever happened */
     struct json_object *user = NULL, *groups = NULL;
@@ -1046,7 +1065,7 @@ static void test_authorize_json_copies(void)
     bool unchanged = strcmp(json_object_to_json_string_ext(tree,
                                                            JSON_C_TO_STRING_PLAIN),
                             body) == 0;
-    bool owned = caller_still_owns(tree);
+    release_tree(tree);
 
     if (!owned || !unchanged || !copies) {
         ob_response_free(&r);
@@ -1066,21 +1085,112 @@ static void test_authorize_json_copies(void)
     PASS();
 }
 
-static void test_parse_json_null_response(void)
+static void test_parse_tree_null_response(void)
 {
     TEST("tree parsers: a NULL response is refused, the tree kept");
 
-    struct json_object *tree = json_tokener_parse("{\"valid\":true,\"user\":\"dwho\"}");
+    struct json_object *tree = parse_unwatched("{\"valid\":true,\"user\":\"dwho\"}");
     char err[256] = {0};
     watch_tree(tree);
-    int v = ob_parse_verify_json(tree, NULL, err, sizeof(err));
+    int v = ob_parse_verify_tree(tree, NULL, err, sizeof(err));
     bool v_err = strcmp(err, "Invalid parameters") == 0;
     err[0] = '\0';
-    int a = ob_parse_authorize_json(tree, NULL, err, sizeof(err));
+    int a = ob_parse_authorize_tree(tree, NULL, err, sizeof(err));
     bool a_err = strcmp(err, "Invalid parameters") == 0;
-    bool owned = caller_still_owns(tree);
+    bool owned = caller_still_owns(tree) && g_window_errors == 0;
     if (v != -1 || a != -1 || !v_err || !a_err || !owned) {
         FAIL("a NULL response was not refused cleanly");
+        return;
+    }
+    PASS();
+}
+
+/*
+ * err may be NULL for a caller that only wants the return code: every
+ * refusal path must then write nothing, whatever errlen says. A crash here is
+ * the failure.
+ */
+static void test_parsers_accept_null_err(void)
+{
+    TEST("parsers: err = NULL on every refusal path");
+
+    static const char *const verify_refused[] = {
+        "not json",                                 /* NULL tree */
+        "null",                                     /* NULL tree */
+        "[]",                                       /* not an object */
+        "{}",                                       /* missing 'valid' */
+        "{\"valid\":\"yes\",\"user\":\"dwho\"}",    /* wrong type */
+        "{\"valid\":true}",                         /* missing 'user' */
+        "{\"valid\":true,\"user\":7}",              /* invalid user */
+        "{\"valid\":true,\"user\":\"alice\\u0000x\"}",
+    };
+    static const char *const authorize_refused[] = {
+        "not json",
+        "null",
+        "42",
+        "{\"user\":\"dwho\"}",                      /* missing 'authorized' */
+        "{\"authorized\":1,\"user\":\"dwho\"}",     /* wrong type */
+        "{\"authorized\":true}",                    /* missing 'user' */
+        "{\"authorized\":true,\"user\":[\"dwho\"]}",
+        "{\"authorized\":true,\"user\":\"alice\\u0000x\"}",
+    };
+    ob_response_t r;
+    const size_t big = 256;   /* would be written past if err were used */
+
+    for (size_t i = 0; i < sizeof(verify_refused) / sizeof(*verify_refused); i++) {
+        struct json_object *tree = parse_unwatched(verify_refused[i]);
+        int t = ob_parse_verify_tree(tree, &r, NULL, big);
+        ob_response_free(&r);
+        json_object_put(tree);
+        int s = ob_parse_verify_response(verify_refused[i], &r, NULL, big);
+        ob_response_free(&r);
+        if (t != -1 || s != -1) {
+            printf("\n    verify %s: %d/%d ", verify_refused[i], t, s);
+            FAIL("a verify refusal did not return -1");
+            return;
+        }
+    }
+    for (size_t i = 0; i < sizeof(authorize_refused) / sizeof(*authorize_refused); i++) {
+        struct json_object *tree = parse_unwatched(authorize_refused[i]);
+        int t = ob_parse_authorize_tree(tree, &r, NULL, big);
+        ob_response_free(&r);
+        json_object_put(tree);
+        int s = ob_parse_authorize_response(authorize_refused[i], &r, NULL, big);
+        ob_response_free(&r);
+        if (t != -1 || s != -1) {
+            printf("\n    authorize %s: %d/%d ", authorize_refused[i], t, s);
+            FAIL("an authorize refusal did not return -1");
+            return;
+        }
+    }
+
+    /* NULL tree, NULL body, NULL response. */
+    struct json_object *tree = parse_unwatched("{\"valid\":true,\"user\":\"dwho\"}");
+    int nulls[] = {
+        ob_parse_verify_tree(NULL, &r, NULL, big),
+        ob_parse_authorize_tree(NULL, &r, NULL, big),
+        ob_parse_verify_response(NULL, &r, NULL, big),
+        ob_parse_authorize_response(NULL, &r, NULL, big),
+        ob_parse_verify_tree(tree, NULL, NULL, big),
+        ob_parse_authorize_tree(tree, NULL, NULL, big),
+        ob_parse_verify_response("{}", NULL, NULL, big),
+        ob_parse_authorize_response("{}", NULL, NULL, big),
+    };
+    for (size_t i = 0; i < sizeof(nulls) / sizeof(*nulls); i++) {
+        if (nulls[i] != -1) {
+            json_object_put(tree);
+            FAIL("a NULL argument was not refused");
+            return;
+        }
+    }
+
+    /* And a granted answer still parses without an error buffer. */
+    int ok = ob_parse_verify_tree(tree, &r, NULL, 0);
+    bool granted = ok == 0 && r.active && r.user && strcmp(r.user, "dwho") == 0;
+    ob_response_free(&r);
+    json_object_put(tree);
+    if (!granted) {
+        FAIL("a valid answer failed with err = NULL");
         return;
     }
     PASS();
@@ -1127,10 +1237,12 @@ int main(void)
     test_user_with_nul_is_refused();
 
     /* The same parsers on a json-c tree (#479) */
-    test_verify_json_matches_string();
-    test_authorize_json_matches_string();
-    test_authorize_json_copies();
-    test_parse_json_null_response();
+    ownership_probe();
+    test_verify_tree_matches_string();
+    test_authorize_tree_matches_string();
+    test_authorize_tree_copies();
+    test_parse_tree_null_response();
+    test_parsers_accept_null_err();
 
 #ifdef ENABLE_DESKTOP_SSO  /* Desktop SSO features only: see CONTRIBUTING.md */
     /* Introspection tests (JWT client assertion) */

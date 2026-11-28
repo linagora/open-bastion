@@ -148,7 +148,8 @@ int ob_verify_token(ob_client_t *client,
  * response — response->active reflects the verdict, and response->user is set
  * only when active is true (a valid:false verdict legitimately omits 'user' and
  * yields response->reason from the 'error'/'reason' field). Returns -1 on a
- * malformed response, writing a message into err[0..errlen).
+ * malformed response, writing a message into err[0..errlen). err may be NULL
+ * (errlen is then ignored) for a caller that only wants the return code.
  */
 int ob_parse_verify_response(const char *body, ob_response_t *response,
                              char *err, size_t errlen);
@@ -159,7 +160,8 @@ int ob_parse_verify_response(const char *body, ob_response_t *response,
  * Exposed (non-static) for unit testing the response contract; not part of the
  * stable client API. *response is reset on entry. Returns 0 for a well-formed
  * response — response->authorized reflects the verdict — and -1 on a malformed
- * one, writing a message into err[0..errlen).
+ * one, writing a message into err[0..errlen). err may be NULL, as for
+ * ob_parse_verify_response().
  */
 int ob_parse_authorize_response(const char *body, ob_response_t *response,
                                 char *err, size_t errlen);
@@ -170,18 +172,19 @@ int ob_parse_authorize_response(const char *body, ob_response_t *response,
  * again (#479). ob_parse_verify_response() and ob_parse_authorize_response()
  * are these, after a json_tokener_parse() of the body.
  *
- * The tree is not taken over: the caller still owns its reference and drops
- * it with json_object_put(). Everything kept in *response is a copy, so the
- * tree may go as soon as the call returns. A NULL tree, what
- * json_tokener_parse() gives for a body that is not JSON, is reported as
- * "Invalid JSON response"; a tree that is not an object lacks the required
- * field, and is refused as such. Same return values as the string parsers.
+ * The tree is read, never changed nor taken over: the caller still owns its
+ * reference and drops it with json_object_put(). Everything kept in
+ * *response is a copy, so the tree may go as soon as the call returns. A
+ * NULL tree, what json_tokener_parse() gives for a body that is not JSON, is
+ * reported as "Invalid JSON response"; a tree that is not an object lacks
+ * the required field, and is refused as such. Same return values as the
+ * string parsers; err may be NULL here too.
  */
 struct json_object;
-int ob_parse_verify_json(struct json_object *json, ob_response_t *response,
-                         char *err, size_t errlen);
-int ob_parse_authorize_json(struct json_object *json, ob_response_t *response,
-                            char *err, size_t errlen);
+int ob_parse_verify_tree(const struct json_object *json,
+                         ob_response_t *response, char *err, size_t errlen);
+int ob_parse_authorize_tree(const struct json_object *json,
+                            ob_response_t *response, char *err, size_t errlen);
 
 #ifdef ENABLE_DESKTOP_SSO  /* Desktop SSO features only: see CONTRIBUTING.md */
 /*

@@ -59,6 +59,7 @@
 #include "ob_sign.h"
 #include "mock_portal.h"
 #include "mock_tls.h"
+#include "ob_response_test.h"
 
 static int tests_run;
 static int tests_passed;
@@ -583,39 +584,6 @@ static void test_authorize(void)
     "\"attrs\":{\"gecos\":\"D\\u0000Admin\",\"shell\":\"/bin/zsh\"," \
     "\"home\":\"/home/dwho\"}}"
 
-static bool same_str(const char *a, const char *b)
-{
-    return (!a && !b) || (a && b && strcmp(a, b) == 0);
-}
-
-static bool same_list(char **a, size_t na, char **b, size_t nb)
-{
-    if (na != nb) return false;
-    for (size_t i = 0; i < na; i++) {
-        if (!same_str(a[i], b[i])) return false;
-    }
-    return true;
-}
-
-static bool same_response(const ob_response_t *a, const ob_response_t *b)
-{
-    return a->active == b->active && a->authorized == b->authorized
-        && same_str(a->user, b->user) && same_str(a->reason, b->reason)
-        && same_str(a->gecos, b->gecos) && same_str(a->shell, b->shell)
-        && same_str(a->home, b->home)
-        && same_list(a->groups, a->groups_count, b->groups, b->groups_count)
-        && same_list(a->managed_groups, a->managed_groups_count,
-                     b->managed_groups, b->managed_groups_count)
-        && a->has_permissions == b->has_permissions
-        && a->permissions.sudo_allowed == b->permissions.sudo_allowed
-        && a->permissions.sudo_nopasswd == b->permissions.sudo_nopasswd
-        && same_str(a->bastion_voucher, b->bastion_voucher)
-        && a->bastion_voucher_expires_in == b->bastion_voucher_expires_in
-        && a->has_offline == b->has_offline
-        && a->offline.enabled == b->offline.enabled
-        && a->offline.ttl == b->offline.ttl;
-}
-
 static void test_signed_same_response(void)
 {
     ob_client_t *c = new_client("required", g_jwks, NULL);
@@ -629,7 +597,7 @@ static void test_signed_same_response(void)
     mp_set(&a);
     rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
     wrc = ob_parse_authorize_response(AUTHZ_RICH, &want, err, sizeof(err));
-    CHECK(rc == 0 && wrc == 0 && same_response(&got, &want),
+    CHECK(rc == 0 && wrc == 0 && ob_test_same_response(&got, &want),
           "signed /pam/authorize: same response as the string parser");
     CHECK(rc == 0 && got.groups_count == 2 && strcmp(got.groups[0], "ops") == 0
           && strcmp(got.groups[1], "dev") == 0 && got.permissions.sudo_allowed
@@ -645,7 +613,7 @@ static void test_signed_same_response(void)
     mp_set(&a);
     rc = ob_verify_token(c, "one-time-token", "SHA256:abc", &got);
     wrc = ob_parse_verify_response(VERIFY_RICH, &want, err, sizeof(err));
-    CHECK(rc == 0 && wrc == 0 && same_response(&got, &want),
+    CHECK(rc == 0 && wrc == 0 && ob_test_same_response(&got, &want),
           "signed /pam/verify: same response as the string parser");
     CHECK(rc == 0 && got.active && got.groups_count == 1 && got.gecos == NULL
           && got.shell && strcmp(got.shell, "/bin/zsh") == 0,
@@ -674,7 +642,7 @@ static void test_signed_same_response(void)
     mp_set(&a);
     rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
     wrc = ob_parse_authorize_response(AUTHZ_RICH, &want, err, sizeof(err));
-    CHECK(rc == 0 && wrc == 0 && same_response(&got, &want),
+    CHECK(rc == 0 && wrc == 0 && ob_test_same_response(&got, &want),
           "prefer, plain /pam/authorize: same response as the string parser");
     if (rc == 0) ob_response_free(&got);
     if (wrc == 0) ob_response_free(&want);
