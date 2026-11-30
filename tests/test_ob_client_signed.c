@@ -30,6 +30,8 @@
  *     body), another client, another endpoint, another issuer, with a wrong
  *     key or kid, or whose HTTP status differs from the signed one, is
  *     rejected; one without aud must not grant;
+ *   - a verified answer, read from the verifier's tree (#479), gives the
+ *     response the string parser gives for the same text;
  *   - request_signing_secret signs /pam/verify, /pam/authorize and
  *     /pam/heartbeat whatever response_signing says, and nothing is signed
  *     without it;
@@ -57,6 +59,7 @@
 #include "ob_sign.h"
 #include "mock_portal.h"
 #include "mock_tls.h"
+#include "ob_response_test.h"
 
 static int tests_run;
 static int tests_passed;
@@ -562,6 +565,118 @@ static void test_authorize(void)
     ob_client_destroy(c);
 }
 
+/* ── 5b. A signed answer is read as its plain text would be (#479) ───────── */
+
+/*
+ * The client reads a verified answer from the tree the verifier built, it no
+ * longer serialises it and parses the text again. What it makes of it must
+ * not change: the response equals what the string parser makes of the same
+ * `resp`, embedded-NUL and type checks included.
+ */
+#define AUTHZ_RICH "{\"authorized\":true,\"user\":\"dwho\",\"reason\":\"ok\"," \
+    "\"groups\":[\"ops\",\"admins\\u0000-readonly\",7,\"dev\"]," \
+    "\"managed_groups\":[\"ops\",\"dev\",\"sre\"]," \
+    "\"permissions\":{\"sudo_allowed\":true,\"sudo_nopasswd\":\"yes\"}," \
+    "\"bastion_voucher\":\"v.o.u.c.h.e.r\",\"bastion_voucher_expires_in\":60," \
+    "\"offline\":{\"enabled\":true,\"ttl\":3600}}"
+#define VERIFY_RICH "{\"valid\":true,\"user\":\"dwho\",\"error\":\"none\"," \
+    "\"groups\":[\"ops\",\"dev\\u0000x\"],\"managed_groups\":[\"ops\"]," \
+    "\"attrs\":{\"gecos\":\"D\\u0000Admin\",\"shell\":\"/bin/zsh\"," \
+    "\"home\":\"/home/dwho\"}}"
+
+static void test_signed_same_response(void)
+{
+    ob_client_t *c = new_client("required", g_jwks, NULL);
+    mp_answer_t a;
+    ob_response_t got, want;
+    char err[256];
+    int rc, wrc;
+
+    printf("A signed answer gives the response its text gives:\n");
+    a = signed_answer(AUTHZ_RICH);
+    mp_set(&a);
+    rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
+    wrc = ob_parse_authorize_response(AUTHZ_RICH, &want, err, sizeof(err));
+    CHECK(rc == 0 && wrc == 0 && ob_test_same_response(&got, &want),
+          "signed /pam/authorize: same response as the string parser");
+    CHECK(rc == 0 && got.groups_count == 2 && strcmp(got.groups[0], "ops") == 0
+          && strcmp(got.groups[1], "dev") == 0 && got.permissions.sudo_allowed
+          && !got.permissions.sudo_nopasswd && got.bastion_voucher
+          && strcmp(got.bastion_voucher, "v.o.u.c.h.e.r") == 0
+          && got.has_offline && got.offline.ttl == 3600,
+          "signed /pam/authorize: NUL-bearing and non-string groups dropped, "
+          "only a JSON true grants sudo");
+    if (rc == 0) ob_response_free(&got);
+    if (wrc == 0) ob_response_free(&want);
+
+    a = signed_answer(VERIFY_RICH);
+    mp_set(&a);
+    rc = ob_verify_token(c, "one-time-token", "SHA256:abc", &got);
+    wrc = ob_parse_verify_response(VERIFY_RICH, &want, err, sizeof(err));
+    CHECK(rc == 0 && wrc == 0 && ob_test_same_response(&got, &want),
+          "signed /pam/verify: same response as the string parser");
+    CHECK(rc == 0 && got.active && got.groups_count == 1 && got.gecos == NULL
+          && got.shell && strcmp(got.shell, "/bin/zsh") == 0,
+          "signed /pam/verify: NUL-bearing group and gecos dropped");
+    if (rc == 0) ob_response_free(&got);
+    if (wrc == 0) ob_response_free(&want);
+
+    a = signed_answer("{\"valid\":true,\"user\":\"alice\\u0000x\"}");
+    mp_set(&a);
+    rc = ob_verify_token(c, "one-time-token", "SHA256:abc", &got);
+    CHECK(rc == -1 && strcmp(ob_client_error(c), "Invalid 'user' field in response") == 0,
+          "signed /pam/verify: a user holding a NUL is refused");
+
+    a = signed_answer("{\"authorized\":\"true\",\"user\":\"dwho\"}");
+    mp_set(&a);
+    rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
+    CHECK(rc == -1 && strcmp(ob_client_error(c),
+                             "Invalid 'authorized' field type in response "
+                             "(expected boolean)") == 0,
+          "signed /pam/authorize: a non-boolean verdict is refused");
+    ob_client_destroy(c);
+
+    /* The plain answer accepted by prefer: still parsed once, same result. */
+    c = new_client("prefer", g_jwks, NULL);
+    a = plain_answer(AUTHZ_RICH, 200);
+    mp_set(&a);
+    rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
+    wrc = ob_parse_authorize_response(AUTHZ_RICH, &want, err, sizeof(err));
+    CHECK(rc == 0 && wrc == 0 && ob_test_same_response(&got, &want),
+          "prefer, plain /pam/authorize: same response as the string parser");
+    if (rc == 0) ob_response_free(&got);
+    if (wrc == 0) ob_response_free(&want);
+
+    a = plain_answer("<html>bad gateway</html>", 200);
+    mp_set(&a);
+    rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
+    CHECK(rc == OB_ERR_REFUSED && strcmp(ob_client_error(c), "Invalid JSON response") == 0,
+          "prefer, plain /pam/authorize that is not JSON: Invalid JSON response");
+
+    a = plain_answer("<html>bad gateway</html>", 200);
+    mp_set(&a);
+    rc = ob_verify_token(c, "one-time-token", "SHA256:abc", &got);
+    CHECK(rc == -1 && strcmp(ob_client_error(c), "Invalid JSON response") == 0,
+          "prefer, plain /pam/verify that is not JSON: Invalid JSON response");
+
+    a = plain_answer("<html>unavailable</html>", 503);
+    mp_set(&a);
+    rc = ob_authorize_user(c, "dwho", "bastion1", "sshd", &got);
+    CHECK(rc == OB_ERR_UNREACHABLE && strstr(ob_client_error(c), "HTTP 503"),
+          "prefer, plain 503 that is not JSON: still an outage, not invalid JSON");
+
+    char *tok = NULL;
+    long http;
+    a = plain_answer("not json", 200);
+    mp_set(&a);
+    rc = do_heartbeat(c, &tok, &http);
+    CHECK(rc == -1 && tok == NULL
+          && strcmp(ob_client_error(c), "Invalid JSON in heartbeat response") == 0,
+          "prefer, plain heartbeat that is not JSON: Invalid JSON in heartbeat response");
+    free(tok);
+    ob_client_destroy(c);
+}
+
 /* ── 6. The token refresh through /pam/heartbeat ─────────────────────────── */
 static void test_heartbeat(void)
 {
@@ -792,6 +907,8 @@ int main(void)
     test_shared_nonce();
     printf("\n");
     test_authorize();
+    printf("\n");
+    test_signed_same_response();
     printf("\n");
     test_heartbeat();
     printf("\n");

@@ -67,7 +67,9 @@ static inline bool str_json_has_embedded_nul(struct json_object *obj)
  * Returns NULL if the object is NULL, is not a JSON string, or holds an
  * embedded NUL. Caller must free the returned string.
  *
- * Note: Requires json-c to be included before using this function.
+ * Note: Requires json-c to be included before using this function. obj is
+ * not const: json_object_get_string() takes a non-const object (it may cache
+ * a serialisation), and a cast would hide that.
  */
 static inline char *str_json_strdup(struct json_object *obj)
 {
@@ -97,7 +99,7 @@ static inline char *str_json_strdup(struct json_object *obj)
  * NULL on failure or empty array.
  * Sets *out_count to the number of valid strings copied.
  */
-static inline char **str_json_parse_string_array(struct json_object *arr,
+static inline char **str_json_parse_string_array(const struct json_object *arr,
                                                   size_t max_count,
                                                   size_t *out_count)
 {

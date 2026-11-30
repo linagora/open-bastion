@@ -120,6 +120,7 @@ target_link_libraries(test_ob_client
     ${CURL_LIBRARIES}
     ${JSON_C_LIBRARIES}
     ${OPENSSL_LIBRARIES}
+    ${CMAKE_DL_LIBS}
     pthread
 )
 add_test(NAME test_ob_client COMMAND test_ob_client)
