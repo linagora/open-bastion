@@ -167,6 +167,26 @@ Automatic token rotation
 
 When ``token_rotate_refresh = true`` (default), the module automatically rotates the refresh token after each successful token refresh. This limits the window of opportunity if a token is compromised, as stolen tokens become invalid after the next legitimate use.
 
+.. _security-reference-token-storage-on-the-portal:
+
+Token storage on the portal
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The access and refresh tokens of every enrolled host are OIDC sessions in the portal's session store, and every user's SSO session lives there too. By default, LemonLDAP::NG stores each session under its own identifier, and for a refresh token, or an opaque access token, that identifier is the token itself. Whoever can read that store (a database account, a backup, a replica) can then present any host's token on ``/pam/*`` and act as that host. Signed answers do not help, since the token is genuine, and request signing only adds ``request_signing_secret``, which every host of the fleet holds.
+
+**Enable** ``hashedSessionStore`` (Manager: *General Parameters* > *Advanced parameters* > *Security* > *Hashed session storage*). Sessions are then stored under the SHA-256 of their identifier, so reading the store no longer yields a usable token. These are recommendations R21 and R25 of the `ANSSI guide on securing OpenID Connect <https://cyber.gouv.fr/publications/recommandations-pour-la-securisation-de-la-mise-en-oeuvre-du-protocole-openid-connect>`__. New LemonLDAP::NG 3.0 installations have it on by default; existing installations keep their own value.
+
+The Open Bastion plugins support it. Their own records (device codes, bastion vouchers, request nonces) are stored with hashing pinned off, under identifiers that are already digests, so they read the same in both modes. The device-id is derived from the session identifier, not from its storage key, so it does not change either.
+
+**On a running deployment, convert the sessions first.** Once the setting is on, sessions stored unhashed are no longer found, the refresh tokens of enrolled hosts included. Those hosts would lose their token at the next heartbeat, and re-enrolling a host changes its device-id, i.e. a bastion's identity. In a maintenance window:
+
+1. stop every portal node, so that no token is issued or rotated during the conversion;
+2. run ``/usr/share/lemonldap-ng/scripts/convertToHashSessionStorage`` once. It converts the SSO, OIDC and CDA sessions and leaves the plugins' records alone, as it should. The conversion cannot be undone, and the tool's documentation says not to run it a second time;
+3. enable ``hashedSessionStore``;
+4. start the portal nodes again.
+
+During the window, hosts keep their current access token, and SSH and sudo rely on the authorization cache. Keep the window well under the access token lifetime: past it, the NSS module can no longer resolve SSO users.
+
 Bastion-to-backend authentication (certificate vouching)
 --------------------------------------------------------
 
