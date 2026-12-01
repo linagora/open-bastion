@@ -67,6 +67,11 @@
       "type": "text",
       "documentation": "CA bundle used to check OpenBao's TLS certificate (default: system store)"
     },
+    "sshCaOpenBaoAllowHttp": {
+      "type": "bool",
+      "default": 0,
+      "documentation": "Accept an http:// sshCaOpenBaoUrl. Off by default: over http, the OpenBao token and, at each login, the AppRole secret_id travel in clear. For a test bench only."
+    },
     "sshCaOpenBaoTimeout": {
       "type": "int",
       "default": 5,
@@ -145,6 +150,7 @@
                 "sshCaOpenBaoSecretIdFile",
                 "sshCaOpenBaoSecretIdEnv",
                 "sshCaOpenBaoCaFile",
+                "sshCaOpenBaoAllowHttp",
                 "sshCaOpenBaoTimeout"
               ]
             },
@@ -252,6 +258,12 @@
       "fr": "Fichier de l'AC TLS",
       "es": "Archivo de la CA TLS",
       "it": "File della CA TLS"
+    },
+    "sshCaOpenBaoAllowHttp": {
+      "en": "Allow http:// (test only)",
+      "fr": "Autoriser http:// (tests uniquement)",
+      "es": "Permitir http:// (solo pruebas)",
+      "it": "Consenti http:// (solo test)"
     },
     "sshCaOpenBaoTimeout": {
       "en": "Timeout (seconds)",

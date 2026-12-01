@@ -72,6 +72,7 @@ sub writeSecret {
     open my $fh, '>', $secretFile or die;
     print $fh "$_[0]\n";
     close $fh;
+    chmod 0600, $secretFile or die;
 }
 writeSecret('s3cret-id');
 
@@ -95,6 +96,7 @@ my %baseIni = (
     sshCaMaxCertsPerUser     => 0,
     sshCaSigner              => 'openbao',
     sshCaOpenBaoUrl          => $openbao_lib::URL . '/',
+    sshCaOpenBaoAllowHttp    => 1,
     sshCaOpenBaoRole         => 'llng-portal',
     sshCaOpenBaoRoleId       => 'portal-role',
     sshCaOpenBaoSecretIdFile => $secretFile,
@@ -619,7 +621,7 @@ for my $name ( sort keys %tampers ) {
       grep { /^error\|SSH CA: refusing the certificate/ }
       @t::CaptureLogger::LOGS;
     like( $err // '', $why, '  -> refused for that reason' )
-      or diag explain \@t::CaptureLogger::LOGS;
+     ;
 }
 is( scalar @{ mycerts() }, $nbCerts + 1, 'none of them was recorded' );
 
@@ -750,6 +752,7 @@ is( scalar @{ mycerts() }, $nbCerts + 1, 'none of them was recorded' );
         [ 'URL with a query'  => { sshCaOpenBaoUrl => 'http://bao.test/?a' } ],
         [ 'URL with userinfo' => { sshCaOpenBaoUrl => 'http://u:p@bao.test' } ],
         [ 'not a URL'         => { sshCaOpenBaoUrl => 'bao.test' } ],
+        [ 'http without opt-in' => { sshCaOpenBaoAllowHttp => 0 } ],
         [ 'no role'           => { sshCaOpenBaoRole  => '' } ],
         [ 'role with a slash' => { sshCaOpenBaoRole  => 'a/b' } ],
         [ 'role with ..'      => { sshCaOpenBaoRole  => '..' } ],
@@ -816,6 +819,44 @@ is( scalar @{ mycerts() }, $nbCerts + 1, 'none of them was recorded' );
             '  -> read and trimmed'
         );
     }
+
+    # http:// with the opt-in: accepted, but not silently.
+    {
+        @t::CaptureLogger::LOGS = ();
+        my $c   = {%conf};
+        my $obj = Lemonldap::NG::Portal::Plugins::SSHCA->new(
+            { p => $portal->p, conf => $c, logger => t::CaptureLogger->new } );
+        ok( $obj->_openBaoConf,
+            'http URL accepted with sshCaOpenBaoAllowHttp' );
+        ok( ( grep { /^warn\|.*not https.*in clear/ } @t::CaptureLogger::LOGS ),
+            '  -> with a warning' );
+    }
+
+    # The secret_id file: a warning when group or others can read it.
+    {
+        my $c   = {%conf};
+        my $obj = Lemonldap::NG::Portal::Plugins::SSHCA->new(
+            { p => $portal->p, conf => $c, logger => t::CaptureLogger->new } );
+        $obj->baoConf( $obj->_openBaoConf );
+        my $modeWarn = sub {
+            grep { /^warn\|.*readable by other users/ } @t::CaptureLogger::LOGS;
+        };
+        for my $mode ( 0600, 0400 ) {
+            chmod $mode, $secretFile or die;
+            @t::CaptureLogger::LOGS = ();
+            is( $obj->_baoSecretId, 's3cret-id',
+                sprintf( 'secret_id file mode %04o: read', $mode ) );
+            ok( !$modeWarn->(), '  -> no warning' );
+        }
+        for my $mode ( 0644, 0640, 0604 ) {
+            chmod $mode, $secretFile or die;
+            @t::CaptureLogger::LOGS = ();
+            is( $obj->_baoSecretId, 's3cret-id',
+                sprintf( 'secret_id file mode %04o: still read', $mode ) );
+            ok( $modeWarn->(), '  -> with a warning' );
+        }
+        chmod 0600, $secretFile or die;
+    }
 }
 
 # ============================================================================
@@ -840,7 +881,7 @@ SKIP: {
               @t::CaptureLogger::LOGS
         ),
         '  -> the mismatch is logged as an error'
-    ) or diag explain \@t::CaptureLogger::LOGS;
+    );
 
     @t::CaptureLogger::LOGS = ();
     local $openbao_lib::S{public_key};

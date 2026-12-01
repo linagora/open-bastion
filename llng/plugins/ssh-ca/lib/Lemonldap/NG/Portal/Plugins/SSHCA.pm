@@ -1095,8 +1095,9 @@ sub canSign {
 #                      caller (passed verbatim to ssh-keygen -O).
 #
 # Returns { certificate, serial } where `serial` is the serial the certificate
-# carries, in decimal (a string with `openbao`, since it may not fit a native
-# signed integer): callers must record that one, not the one they passed.
+# carries, as a decimal string with both signers (it may not fit a native
+# signed integer, nor a double): callers must record that one, not the one
+# they passed.
 # On failure, undef or a hashref without `certificate`; `error =>
 # 'unavailable'` then means OpenBao could not be reached or refused to sign.
 sub _signSshKey {
@@ -1220,7 +1221,9 @@ sub _signLocal {
     close $fh;
     chomp $certificate;
 
-    return { certificate => $certificate, serial => $serial };
+    # A string, as with `openbao`: local serials (~1.8e18) already exceed
+    # 2^53, which JSON clients that parse numbers as doubles cannot hold.
+    return { certificate => $certificate, serial => "$serial" };
 }
 
 # =============================================================================
@@ -1309,9 +1312,16 @@ sub _openBaoConf {
     my $path = $uri->path // '';
     $path =~ s{/+\z}{};
     $url = $uri->scheme . '://' . $uri->authority . $path;
-    $self->logger->warn( 'SSH CA: sshCaOpenBaoUrl is not https, the OpenBao '
-          . 'token and the AppRole secret travel in clear' )
-      if $uri->scheme eq 'http';
+    # Every request carries the OpenBao token, and each login the AppRole
+    # secret_id: plain http needs an explicit opt-in, meant for test benches.
+    if ( $uri->scheme eq 'http' ) {
+        return $fail->( 'sshCaOpenBaoUrl is not https: the OpenBao token and '
+              . 'the AppRole secret_id would travel in clear (set '
+              . 'sshCaOpenBaoAllowHttp to accept it on a test bench)' )
+          unless $conf->{sshCaOpenBaoAllowHttp};
+        $self->logger->warn( 'SSH CA: sshCaOpenBaoUrl is not https, the '
+              . 'OpenBao token and the AppRole secret_id travel in clear' );
+    }
 
     my $mount = $str->('sshCaOpenBaoMount');
     $mount = 'ssh' unless length $mount;
@@ -1482,6 +1492,18 @@ sub _baoSecretId {
         $self->logger->error("SSH CA: cannot read $file: $!");
         return undef;
     }
+
+    # The README asks for a file readable by the portal user only. Warn, not
+    # refuse: the secret is already exposed, and refusing would only turn a
+    # permission slip into an outage of every signature.
+    my @st = stat $fh;
+    $self->logger->warn(
+        sprintf(
+            'SSH CA: %s (sshCaOpenBaoSecretIdFile) is readable by other '
+              . 'users (mode %04o): restrict it to the portal user (0600)',
+            $file, $st[2] & 07777
+        )
+    ) if @st and $st[2] & 0044;
     local $/;
     my $v = <$fh>;
     close $fh;
@@ -3702,14 +3724,15 @@ Response:
 
     {
         "certificate": "ssh-ed25519-cert-v01@openssh.com AAAA...",
-        "serial": 1,
+        "serial": "1",
         "valid_until": "2025-01-01T12:00:00Z",
         "principals": ["user1"],
         "key_id": "user1@llng-1234567890-000001"
     }
 
-With C<sshCaSigner> = C<openbao>, OpenBao chooses the serial (random 64-bit)
-and C<serial> is a decimal string; the key ID then ends with a random nonce
+C<serial> is a decimal string: it may exceed what a JSON number holds
+exactly. With C<sshCaSigner> = C<openbao>, OpenBao chooses it (random
+64-bit), and the key ID then ends with a random nonce
 instead of the serial (C<user1@llng-1234567890-9f86d081884c7d65>). If OpenBao
 cannot be reached, is sealed or refuses to sign, the answer is 503.
 
@@ -3849,6 +3872,12 @@ or the name of an environment variable holding it. Exactly one must be set.
 
 CA bundle used to check OpenBao's TLS certificate (default: the system
 store, or C<lwpSslOpts>).
+
+=item sshCaOpenBaoAllowHttp
+
+Accept an C<http://> C<sshCaOpenBaoUrl> (default: 0, refused). Over http the
+OpenBao token and, at each login, the AppRole secret_id travel in clear: for
+a test bench only.
 
 =item sshCaOpenBaoTimeout
 

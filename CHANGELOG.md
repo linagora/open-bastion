@@ -89,11 +89,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and revoked through the KRL as before, and the `/ssh/sign` key ID ends with
   a random nonce instead of the serial. There is no fallback to a local key:
   when OpenBao is unavailable, `/ssh/sign` answers 503 and
-  `/pam/bastion-cert` 500. `sshCaSigner = local`, the default, is unchanged
-  (#476).
+  `/pam/bastion-cert` 500. `sshCaOpenBaoUrl` must be `https://` unless
+  `sshCaOpenBaoAllowHttp` is set (test benches), and the plugin warns when
+  `sshCaOpenBaoSecretIdFile` is readable by group or others.
+  `sshCaSigner = local`, the default, is unchanged (#476).
 
 ### Changed
 
+- ssh-ca, pam-access: the `serial` field of the `/ssh/sign` and
+  `/pam/bastion-cert` responses is a decimal string with both signers. It was
+  a JSON number with the local signer, and local serials (about 1.8e18)
+  already exceed what a client that parses numbers as doubles, such as
+  JavaScript, holds exactly (#476).
 - User names may contain a dot (`john.doe`). The PAM module and the NSS module
   refused them while `ob-cert-daemon` and the session recorder accepted them,
   so such a user got a certificate but could not log in. Every component now

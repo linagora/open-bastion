@@ -3325,7 +3325,10 @@ sub bastionCert {
         {
             certificate => $result->{certificate},
             expires_in  => $ttl + 0,
-            serial      => $serial,
+
+            # A string, as ssh-ca returns it: an ssh-ca older than #476 gives
+            # back no serial, and the one generated above is a number.
+            serial => "$serial",
             key_id      => $keyId,
         }
     );
@@ -3533,21 +3536,18 @@ Response:
 {
   "certificate": "ssh-ed25519-cert-v01@openssh.com AAAA...",
   "expires_in": 120,
-  "serial": 1234,
+  "serial": "1234",
   "key_id": "bastion=...;user=...;target=..."
 }
-
-(with the ssh-ca signer C<openbao>: C<"serial": "18364758544493064720">, a
-string)
 
 On voucher rejection, returns 403 with a machine-readable reason
 (C<no_voucher_supplied>, C<voucher_expired>, C<voucher_mismatch>); internal
 failures (session backend error, corrupted voucher map) return 500.
 
-C<serial> is the serial the certificate carries. With the ssh-ca signer
-C<openbao>, OpenBao chooses it (random 64-bit) and it is returned as a
-decimal string; a signing failure there, OpenBao being unreachable included,
-returns 500 as any other.
+C<serial> is the serial the certificate carries, as a decimal string (it may
+exceed what a JSON number holds exactly). With the ssh-ca signer C<openbao>,
+OpenBao chooses it (random 64-bit); a signing failure there, OpenBao being
+unreachable included, returns 500 as any other.
 
 =head2 POST /pam/heartbeat
 
