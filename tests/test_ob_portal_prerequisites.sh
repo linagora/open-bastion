@@ -192,6 +192,12 @@ test_builder_writes_checklist() {
         grep -q '@@[A-Z_]*@@' "$f" && bad="$bad unresolved-placeholder-in:$(basename "$f")"
         grep -q 'pam-access' "$f" || bad="$bad client-id-not-filled-in:$(basename "$f")"
         grep -q 'pamAccessAllowedRps' "$f" || bad="$bad setting-missing-in:$(basename "$f")"
+        # ANSSI OIDC R21/R25: the store holds every host's refresh token. The
+        # conversion step is load-bearing: enabling the setting without it
+        # loses every enrolled host's token.
+        grep -q 'hashedSessionStore' "$f" || bad="$bad hashed-store-missing-in:$(basename "$f")"
+        grep -q 'convertToHashSessionStorage' "$f" \
+            || bad="$bad hashed-store-conversion-missing-in:$(basename "$f")"
         # The JWKS the hosts trust (#339), to compare on a trusted channel.
         grep -q '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' "$f" \
             || bad="$bad jwks-sha256-missing-in:$(basename "$f")"

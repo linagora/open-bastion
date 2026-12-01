@@ -244,7 +244,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/pam/*`. The [security reference](doc/references/security-reference.rst)
   gives the conversion to run first on an existing deployment, or enrolled
   hosts lose their token; the homologation file gains measure MT54 and
-  condition of use CE22 under R-P1.
+  condition of use CE22 under R-P1, and the `PORTAL-CHECKLIST-<role>.md`
+  that `ob-builder` writes gains the setting and the conversion as item 7.
 - A service account's `key_fingerprint` was never checked on a plain-key
   login, the normal case: OpenSSH names no plain key to PAM during the
   account phase, so any key `sshd` accepted for the account opened the
