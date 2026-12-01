@@ -82,7 +82,30 @@ logs them; switch to `required` only once that release is deployed and the
 logs show no unsigned answer — a host under `required` with a stale JWKS
 refuses every SSO login (UPGRADE-NOTES.md).
 
+## 7. `hashedSessionStore` — recommended
+
+*General Parameters* > *Advanced parameters* > *Security* > *Hashed session
+storage*. The portal's session store holds the refresh token of every host
+this artefact enrols, and by default each one is stored under its own value:
+whoever reads the store (a database account, a backup) can act as any of
+these hosts on `/pam/*`. With this setting, sessions are stored under the
+SHA-256 of their id. This is required by the ANSSI guide on securing OpenID
+Connect (R21, R25):
+https://cyber.gouv.fr/publications/recommandations-pour-la-securisation-de-la-mise-en-oeuvre-du-protocole-openid-connect
+
+It is on by default on a new LemonLDAP::NG 3.0 installation. **On a portal
+already running, convert the sessions first**, or every enrolled host loses
+its refresh token at its next heartbeat, and re-enrolling changes a bastion's
+device-id. In a maintenance window, with every portal node stopped:
+
+```sh
+/usr/share/lemonldap-ng/scripts/convertToHashSessionStorage   # once only
+```
+
+then enable the setting and start the portal nodes again. See *Token storage
+on the portal* in `doc/references/security-reference.rst`.
+
 ---
 
 References: `doc/security/09-portail-llng.rst` (R-P1) and
-`doc/security/08-dossier-homologation.rst` (CE03, CE06, CE16, CE21).
+`doc/security/08-dossier-homologation.rst` (CE03, CE06, CE16, CE21, CE22).
