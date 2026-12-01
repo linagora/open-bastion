@@ -237,6 +237,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Documentation: enable LemonLDAP::NG's `hashedSessionStore` on the portal
+  (ANSSI OpenID Connect guide, R21 and R25). Without it, the session store
+  holds every enrolled host's refresh token under its own value, so reading
+  the store (a database account, a backup) is enough to act as any host on
+  `/pam/*`. The [security reference](doc/references/security-reference.rst)
+  gives the conversion to run first on an existing deployment, or enrolled
+  hosts lose their token; the homologation file gains measure MT54 and
+  condition of use CE22 under R-P1.
 - A service account's `key_fingerprint` was never checked on a plain-key
   login, the normal case: OpenSSH names no plain key to PAM during the
   account phase, so any key `sshd` accepted for the account opened the

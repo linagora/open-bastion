@@ -45,6 +45,7 @@ R-P1 - Usurpation de l'appelant sur ``/pam/*``
 
 - Compromission d'un backend quelconque du projet, puis auto-déclaration en tant que bastion sur ``/pam/authorize``
 - Réutilisation du jeton serveur d'un hôte de moindre valeur (poste de test, machine de recette) contre les routes réservées au bastion
+- Lecture du magasin de sessions du portail (compte de base de données, sauvegarde, réplica) : sans ``hashedSessionStore``, les jetons d'accès et de rafraîchissement de **chaque** hôte enrôlé y sont stockés sous leur propre valeur, directement rejouables sur ``/pam/*``
 
 **Facteurs atténuants structurels :**
 
@@ -57,6 +58,7 @@ R-P1 - Usurpation de l'appelant sur ``/pam/*``
 1. **Renseigner ``pamAccessServerGroups``** (mapping d'autorité ``client_id → server_group``) : le ``server_group`` cesse alors d'être une donnée d'entrée. C'est la mesure directe (condition d'emploi CE03).
 2. **Renseigner ``allowed_bastions``** sur chaque backend (CE06).
 3. **Activer ``pamAccessBastionCertPinSourceAddress``**.
+4. **Activer ``hashedSessionStore``** : les sessions sont stockées sous le SHA-256 de leur identifiant, et la lecture du magasin ne livre plus de jeton utilisable. Ce sont les recommandations R21 et R25 du `guide de l'ANSSI sur la sécurisation d'OpenID Connect <https://cyber.gouv.fr/publications/recommandations-pour-la-securisation-de-la-mise-en-oeuvre-du-protocole-openid-connect>`__ (condition d'emploi CE22). Sur un déploiement existant, les sessions doivent être converties d'abord, sinon chaque hôte enrôlé perd son jeton de rafraîchissement : voir :ref:`la procédure <security-reference-token-storage-on-the-portal>`.
 
 **Remédiation plugin (amont) :** liaison d'audience sur les jetons ``/pam/*`` et refus d'un ``server_group`` auto-déclaré. Suivie dans ``linagora/lemonldap-ng-plugins#50`` ; **corrigée en amont**, non publiée à ce jour, par la PR amont ``#92``, qui associe une allowlist de RP (``pamAccessAllowedRps``) au refus du groupe auto-déclaré, une allowlist vide valant « pas de changement » pour ne pas rompre la montée de version. Le correctif n'agit donc que si l'exploitant renseigne cette allowlist, ce qui suppose d'enrôler les bastions sous un ``client_id`` distinct de celui du projet — la mesure reste une **configuration**, pas un acquis de la mise à jour.
 
