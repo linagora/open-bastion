@@ -50,16 +50,16 @@ into `/etc/lemonldap-ng/manager-overrides.d/`, add `::Plugins::SSHCA` to
 
 In the Manager under **General Parameters** > **Plugins** > **SSH CA**:
 
-| Parameter               | Description                                                                         | Default                                  |
-| ----------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------- |
-| `sshCaKeyRef`           | Reference to the SSH CA key in LLNG keys store                                      | _(required)_                             |
-| `sshCaSigner`           | `local` or `openbao`, see [Signing with OpenBao](#signing-with-openbao-sshcasigner) | `local`                                  |
-| `sshCaAdminRule`        | Rule granting access to the admin endpoints (boolOrExpr)                            | _(empty — denies everyone)_              |
-| `sshCaKrlPath`          | Path to the KRL file on disk                                                        | `/var/lib/lemonldap-ng/ssh/revoked_keys` |
-| `sshCaCertMaxValidity`  | Maximum certificate validity in days                                                | `365`                                    |
-| `sshCaAllowedKeyTypes`  | Key families accepted for signing (comma/space separated)                           | `ed25519,ecdsa,sk-ed25519,sk-ecdsa,rsa`  |
-| `sshCaMinKeyBits`       | Minimum key size in bits, RSA/DSA only                                              | `2048`                                   |
-| `sshCaPrincipalSources` | Session attributes to use as principals (space-separated `$var` template)           | `$uid`                                   |
+| Parameter               | Description                                                               | Default                                  |
+| ----------------------- | ------------------------------------------------------------------------- | ---------------------------------------- |
+| `sshCaKeyRef`           | Reference to the SSH CA key in LLNG keys store                            | _(required)_                             |
+| `sshCaSigner`           | `local` or `openbao`, see [OpenBao](#signing-with-openbao-sshcasigner)    | `local`                                  |
+| `sshCaAdminRule`        | Rule granting access to the admin endpoints (boolOrExpr)                  | _(empty — denies everyone)_              |
+| `sshCaKrlPath`          | Path to the KRL file on disk                                              | `/var/lib/lemonldap-ng/ssh/revoked_keys` |
+| `sshCaCertMaxValidity`  | Maximum certificate validity in days                                      | `365`                                    |
+| `sshCaAllowedKeyTypes`  | Key families accepted for signing (comma/space separated)                 | `ed25519,ecdsa,sk-ed25519,sk-ecdsa,rsa`  |
+| `sshCaMinKeyBits`       | Minimum key size in bits, RSA/DSA only                                    | `2048`                                   |
+| `sshCaPrincipalSources` | Session attributes to use as principals (space-separated `$var` template) | `$uid`                                   |
 
 ### Administration rule (`sshCaAdminRule`)
 
@@ -83,7 +83,6 @@ certificate estate. The per-user endpoints (`/ssh/sign`, `/ssh/mycerts`,
 
 Denials are logged (`userLogger->warn`) and audited under the
 `SSH_CA_ADMIN_DENIED` code.
-
 ### Key policy
 
 Before anything is signed, the submitted public key is checked against
@@ -113,6 +112,7 @@ families are governed by the allowlist alone.
 Rejected keys get HTTP 400 with the reason (`SSH key type '<type>' is not
 allowed`, `SSH key is too small (<n> bits, minimum <m>)`).
 
+
 ### Limits (`sshCaSignMaxPerHour`, `sshCaMaxCertsPerUser`)
 
 Every `/ssh/sign` forks `ssh-keygen` twice and rewrites the **whole** KRL, and
@@ -121,10 +121,10 @@ allowed on purpose, so nothing stopped a shell loop from growing the KRL
 without bound. The cost per call grows with the KRL, and every appended serial
 is then loaded by every `sshd` on every backend (issue #63).
 
-| Setting                | Default | Effect                                                           |
-| ---------------------- | ------- | ---------------------------------------------------------------- |
-| `sshCaSignMaxPerHour`  | `20`    | `/ssh/sign` calls per user per hour. `0` disables the limit.     |
-| `sshCaMaxCertsPerUser` | `20`    | Active (non-revoked, non-expired) certificates. `0` disables it. |
+| Setting                | Default | Effect                                                            |
+| ---------------------- | ------- | ----------------------------------------------------------------- |
+| `sshCaSignMaxPerHour`  | `20`    | `/ssh/sign` calls per user per hour. `0` disables the limit.       |
+| `sshCaMaxCertsPerUser` | `20`    | Active (non-revoked, non-expired) certificates. `0` disables it.   |
 
 Over the rate limit, `/ssh/sign` answers **429** with a `Retry-After` header
 and `retry_after` in the body, audited as `SSH_CA_SIGN_RATE_LIMITED`. The
@@ -135,7 +135,7 @@ under-count by one, which does not matter for bounding a loop.
 Over the certificate quota, `/ssh/sign` answers **409**, audited as
 `SSH_CA_CERT_QUOTA_EXCEEDED`. A **re-signature of a key you already hold
 replaces its record and is never counted**, so a user sitting at the quota can
-still rotate; a new key needs a `/ssh/myrevoke` first. Only _active_ records
+still rotate; a new key needs a `/ssh/myrevoke` first. Only *active* records
 grant that exemption: at the quota, re-signing a key whose certificate has
 already expired is refused like a new one, even though it would replace the
 expired record rather than grow the set. Revoke or wait for the counter to
@@ -145,8 +145,8 @@ Together these bound KRL growth. The KRL itself is never capped: refusing to
 record a revocation would be a silent fail-open.
 
 > **`disablePersistentStorage`.** Both limits live in the user's session, so
-> with persistent storage disabled the counter is never written and _neither
-> limit applies_. This matches the rest of the plugin — certificates are not
+> with persistent storage disabled the counter is never written and *neither
+> limit applies*. This matches the rest of the plugin — certificates are not
 > persisted either, so `/ssh/mycerts` is empty and the quota has nothing to
 > count — but it means a deployment relying on the rate limit must keep
 > persistent sessions enabled.
@@ -158,10 +158,10 @@ no longer dropped: it is kept with the status `superseded`, so the
 administration page shows what a key was signed with before, and
 `sshca-rebuild-krl` still finds its serial (issue #455).
 
-| Setting                     | Default | Effect                                                                    |
-| --------------------------- | ------- | ------------------------------------------------------------------------- |
+| Setting                     | Default | Effect                                                                 |
+| --------------------------- | ------- | ---------------------------------------------------------------------- |
 | `sshCaCertHistoryMax`       | `50`    | Superseded certificates kept per user, most recent first. `0` keeps none. |
-| `sshCaCertHistoryRetention` | `30`    | Days a superseded certificate is kept after it expires.                   |
+| `sshCaCertHistoryRetention` | `30`    | Days a superseded certificate is kept after it expires.                |
 
 The history is trimmed on each signature. Dropping a superseded certificate
 that has not expired yet does not make it valid again, since its serial
@@ -198,7 +198,8 @@ credential that can do nothing but sign with one role, and OpenBao audits
 each signature. LLNG still decides everything else: principals, validity,
 `source-address`, key ID. The CA **public** key stays pinned in
 `keys/<sshCaKeyRef>/keyPublic`: `/ssh/ca` serves it, and the KRL and
-`sshca-rebuild-krl` are built from it.
+`sshca-rebuild-krl` are built from it. Revocation does not need the private
+key: `ssh-keygen -k -s` builds a KRL from the CA public key alone.
 
 | Parameter                  | Description                                      | Default          |
 | -------------------------- | ------------------------------------------------ | ---------------- |
@@ -211,14 +212,18 @@ each signature. LLNG still decides everything else: principals, validity,
 | `sshCaOpenBaoSecretIdFile` | File holding the `secret_id`, read at each login | _(one of three)_ |
 | `sshCaOpenBaoSecretIdEnv`  | Environment variable holding the `secret_id`     | _(one of three)_ |
 | `sshCaOpenBaoCaFile`       | CA bundle to check OpenBao's TLS certificate     | system store     |
+| `sshCaOpenBaoAllowHttp`    | Accept an `http://` URL (test benches only)      | `0`              |
 | `sshCaOpenBaoTimeout`      | Timeout of each OpenBao request, in seconds      | `5`              |
 
 Exactly one of the three `secret_id` parameters must be set. Prefer the file
-(readable by the portal user only) or the environment variable: they keep the
-secret out of the LLNG configuration. The file is read at each login, so a
-rotated `secret_id` is picked up without a reload. If the OpenBao parameters
-are incomplete, the plugin refuses to load. A `keyPrivate` left in
-`sshCaKeyRef` is ignored, with a warning: remove it.
+(readable by the portal user only: the plugin warns at each login if group or
+others can read it) or the environment variable: they keep the secret out of
+the LLNG configuration. The file is read at each login, so a rotated
+`secret_id` is picked up without a reload. An `http://` URL is refused unless
+`sshCaOpenBaoAllowHttp` is set, since every request carries the OpenBao token
+and each login the `secret_id`. If the OpenBao parameters are incomplete,
+the plugin refuses to load. A `keyPrivate` left in `sshCaKeyRef` is ignored,
+with a warning: remove it.
 
 #### OpenBao side
 
@@ -303,16 +308,22 @@ minutes before it, to allow for clock skew. The serial is read from the
 certificate. It must equal OpenBao's `serial_number` and must not be 0, which
 could not be revoked. If any check fails, the answer is **500** and the
 failure is logged: a misconfigured role never silently produces a broader
-certificate. At startup, the plugin also compares OpenBao's CA key (`GET
-/v1/<mount>/public_key`) with the pinned one and logs an error if they differ.
+certificate.
+
+At startup, the plugin also compares OpenBao's CA key (`GET
+/v1/<mount>/public_key`) with the pinned one and logs an error if they
+differ. It loads anyway: `/ssh/ca` and `/ssh/revoked` keep being served, and
+every signature is then refused (500) by the signing-key check above, so the
+mismatch shows as failed signatures, not only as that log line.
 
 #### Serials and key IDs
 
 OpenBao chooses the serial, a random 64-bit number that cannot be imposed. It
-is stored in decimal, like local serials, and returned as a string in the
-`serial` field of the responses. The key ID of `/ssh/sign` certificates is
-`<user>@llng-<timestamp>-<random nonce>`. It cannot end with the serial, which
-is unknown before signing. The KRL is unchanged: random serials simply no
+is stored in decimal, like local serials. With both signers, the `serial`
+field of the `/ssh/sign` and `/pam/bastion-cert` responses is a string: local
+serials (about 1.8e18) already exceed what a JSON number holds exactly. The
+key ID of `/ssh/sign` certificates is `<user>@llng-<timestamp>-<random
+nonce>`. It cannot end with the serial, which is unknown before signing. The KRL is unchanged: random serials simply no
 longer form ranges in it.
 
 #### When OpenBao is unavailable
@@ -343,9 +354,9 @@ Examples:
 
 ### Public endpoints (no authentication)
 
-| Method | Path           | Description                                                                                                                                                                                  |
-| ------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/ssh/ca`      | Returns the CA public key in SSH format. Servers use this to configure `TrustedUserCAKeys`.                                                                                                  |
+| Method | Path           | Description                                                                                                        |
+| ------ | -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/ssh/ca`      | Returns the CA public key in SSH format. Servers use this to configure `TrustedUserCAKeys`.                        |
 | GET    | `/ssh/revoked` | Returns the binary KRL file. Servers use this to configure `RevokedKeys`. Always a valid KRL — an empty one when nothing is revoked yet; HTTP 500 rather than a KRL the portal cannot parse. |
 
 ### User endpoints (authentication required)
@@ -406,7 +417,7 @@ Response (JSON):
 ```json
 {
   "certificate": "ssh-ed25519-cert-v01@openssh.com AAAA...",
-  "serial": 3,
+  "serial": "3",
   "key_id": "john@llng-1713300000-000003",
   "principals": ["john"],
   "valid_until": "2026-05-16T12:00:00Z",
@@ -427,8 +438,8 @@ Response (JSON):
   request is ignored (and logged as a warning).
 - `fingerprint` is the SHA256 of the signed key, stored with the cert and
   used by the `pam-access` plugin to bind PAM tokens to a specific key.
-- With `sshCaSigner = openbao`, `serial` is a decimal string chosen by
-  OpenBao, `key_id` ends with a random nonce, and an unavailable OpenBao
+- `serial` is a decimal string. With `sshCaSigner = openbao`, OpenBao
+  chooses it, `key_id` ends with a random nonce, and an unavailable OpenBao
   answers 503 (see [Signing with OpenBao](#signing-with-openbao-sshcasigner)).
 
 **Re-signing the same SSH public key** (same fingerprint) replaces the
@@ -486,11 +497,11 @@ integers; anything else falls back to the defaults (100 and 0).
 
 `activity` filters on the last recorded use:
 
-| Value              | Matches                                                              |
-| ------------------ | -------------------------------------------------------------------- |
-| `never`            | never used                                                           |
-| `within:<seconds>` | used in the last `<seconds>`                                         |
-| `idle:<seconds>`   | neither used nor issued in the last `<seconds>`, never used included |
+| Value              | Matches                                                                 |
+| ------------------ | ----------------------------------------------------------------------- |
+| `never`            | never used                                                              |
+| `within:<seconds>` | used in the last `<seconds>`                                            |
+| `idle:<seconds>`   | neither used nor issued in the last `<seconds>`, never used included   |
 
 `idle` counts the issue date as activity, so a certificate signed a minute ago
 is not idle yet. `sort` is `issued` (newest first, the default) or

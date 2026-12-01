@@ -148,7 +148,10 @@ sub rebuild_krl {
         $log->error("SSH CA: cannot write revoke spec: $!");
         return 0;
     };
-    print $fh "serial: $_\n" for sort { $a <=> $b } keys %serials;
+    # Decimal strings, compared as such: a serial may exceed a native integer
+    # (OpenBao's are random 64-bit), and <=> would then compare doubles.
+    print $fh "serial: $_\n"
+      for sort { length($a) <=> length($b) or $a cmp $b } keys %serials;
     close $fh;
 
     # Delegate the write to the plugin so this cron job shares the portal's
