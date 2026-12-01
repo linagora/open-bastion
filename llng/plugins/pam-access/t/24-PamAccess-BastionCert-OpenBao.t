@@ -12,8 +12,10 @@ BEGIN {
     require "$FindBin::Bin/pam-lib.pm";
     pam_lib::install_plugin_templates();
 
-    # The OpenBao mock lives with the ssh-ca tests.
-    our $MOCK = "$FindBin::Bin/../../ssh-ca/t/openbao-lib.pm";
+    # The OpenBao mock lives with the ssh-ca tests. RealBin, not Bin: the
+    # packaging runner links this file into the LLNG tree, where Bin is the
+    # link's directory and has no ssh-ca/t next to it.
+    our $MOCK = "$FindBin::RealBin/../../ssh-ca/t/openbao-lib.pm";
     require $MOCK if -f $MOCK;
 }
 
@@ -87,6 +89,7 @@ ok(
                 keys         => { 'ssh-ca' => { keyPublic => $ca_public_key } },
                 sshCaSigner  => 'openbao',
                 sshCaOpenBaoUrl      => $openbao_lib::URL,
+                sshCaOpenBaoAllowHttp => 1,
                 sshCaOpenBaoRole     => 'llng-portal',
                 sshCaOpenBaoRoleId   => 'portal-role',
                 sshCaOpenBaoSecretId => 's3cret-id',
