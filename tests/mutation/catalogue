@@ -501,7 +501,7 @@ why     || with no refresh at all, and revoked certificates keep working.
 
 id      || timers-foreign-dropin
 file    || scripts/ob-timers-lib.sh
-search  || if [ -e "$file" ] && ! head -n 1 "$file" | grep -qxF "$OB_TIMERS_MARK"; then
+search  || if [ -e "$file" ] && ! grep -qxF "$OB_TIMERS_MARK" < <(head -n 1 "$file"); then
 replace || if false; then
 suite   || tests/test_ob_timers.sh
 why     || #281: a schedule.conf an administrator wrote is theirs; the setup
