@@ -832,6 +832,41 @@ is( scalar @{ mycerts() }, $nbCerts + 1, 'none of them was recorded' );
             '  -> with a warning' );
     }
 
+    # A keyPrivate left in sshCaKeyRef: never read (even unparsable, the
+    # plugin loads), but the administrator is told to remove it.
+    {
+        my $keyWarn = sub {
+            grep { /^warn\|.*keys\/sshca is ignored and should be removed/ }
+              @t::CaptureLogger::LOGS;
+        };
+
+        # conf is a weak reference in the module: keep the hashes alive.
+        my $c = {
+            %conf,
+            keys => {
+                sshca => {
+                    keyPublic  => openbao_lib::ca_pub('main'),
+                    keyPrivate => "-----BEGIN RSA PRIVATE KEY-----\n"
+                      . "not a key\n-----END RSA PRIVATE KEY-----\n",
+                }
+            }
+        };
+        @t::CaptureLogger::LOGS = ();
+        my $obj = Lemonldap::NG::Portal::Plugins::SSHCA->new(
+            { p => $portal->p, conf => $c, logger => t::CaptureLogger->new } );
+        ok( $obj->init,        'openbao mode with a keyPrivate left: loads' );
+        ok( !$obj->sshPrivKey, '  -> the private key is not used' );
+        ok( $keyWarn->(),      '  -> with a warning' );
+
+        my $c2 = {%conf};
+        @t::CaptureLogger::LOGS = ();
+
+        $obj = Lemonldap::NG::Portal::Plugins::SSHCA->new(
+            { p => $portal->p, conf => $c2, logger => t::CaptureLogger->new } );
+        ok( $obj->init,    'openbao mode without keyPrivate: loads' );
+        ok( !$keyWarn->(), '  -> no warning' );
+    }
+
     # The secret_id file: a warning when group or others can read it.
     {
         my $c   = {%conf};
