@@ -141,7 +141,7 @@ ob_timer_set_schedule() {
     file=$(ob_timer_dropin "$unit")
     OB_TIMERS_MSG=""
 
-    if [ -e "$file" ] && ! head -n 1 "$file" | grep -qxF "$OB_TIMERS_MARK"; then
+    if [ -e "$file" ] && ! grep -qxF "$OB_TIMERS_MARK" < <(head -n 1 "$file"); then
         OB_TIMERS_MSG="$file was not written by Open Bastion and was left as it is"
         return 1
     fi

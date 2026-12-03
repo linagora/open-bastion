@@ -632,7 +632,7 @@ plan_timer_dropins() {
     for u in "${TIMER_UNITS[@]}"; do
         f="$SYSTEMD_UNIT_DIR/$u.d/schedule.conf"
         [ -e "$(P "$f")" ] || continue
-        if head -n 1 "$(P "$f")" 2>/dev/null | grep -qxF "$TIMERS_MARK"; then
+        if grep -qxF "$TIMERS_MARK" < <(head -n 1 "$(P "$f")" 2>/dev/null); then
             TIMER_DROPINS+=("$f")
             plan remove "$f (then systemctl daemon-reload)"
         else

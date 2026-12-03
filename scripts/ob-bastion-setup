@@ -1781,7 +1781,8 @@ retire_bastion_services() {
         done
     fi
     if [ -f "$proxy_conf" ] \
-       && head -1 "$proxy_conf" | grep -q '^# Open Bastion ssh-proxy configuration$'; then
+       && grep -q '^# Open Bastion ssh-proxy configuration$' \
+            < <(head -1 "$proxy_conf"); then
         if [ "$DRY_RUN" = "true" ]; then
             info "[DRY-RUN] Would remove $proxy_conf (bastion only)"
         else
@@ -2323,7 +2324,8 @@ setup_hardening() {
     fi
 
     # cron is not masked: other jobs on the host may need it.
-    if systemctl list-unit-files atd.service 2>/dev/null | grep -q '^atd\.service'; then
+    if grep -q '^atd\.service' \
+        < <(systemctl list-unit-files atd.service 2>/dev/null); then
         if [ "$DRY_RUN" = "true" ]; then
             info "[DRY-RUN] Would systemctl mask atd && systemctl stop atd"
         else

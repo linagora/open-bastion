@@ -153,7 +153,8 @@ check_sshd_tokens() {
         [ -f "$f" ] || continue
         grep -qE "$APC_RE" "$f" || continue
         found=yes
-        grep -E "${APC_RE}.*%t([[:space:]]|\$)" "$f" | grep -q '%k' && continue
+        grep -q '%k' < <(grep -E "${APC_RE}.*%t([[:space:]]|\$)" "$f") \
+            && continue
         if fixable_sshd_line "$f"; then
             SSHD_FIX+=("$f")
         else
@@ -165,7 +166,8 @@ check_sshd_tokens() {
     if [ -z "$found" ] \
        && grep -qE "${APC_RE}.*ob-ssh-principals" "$SSHD_MAIN_CONFIG" 2>/dev/null; then
         found=yes
-        grep -E "${APC_RE}.*%t([[:space:]]|\$)" "$SSHD_MAIN_CONFIG" | grep -q '%k' \
+        grep -q '%k' \
+            < <(grep -E "${APC_RE}.*%t([[:space:]]|\$)" "$SSHD_MAIN_CONFIG") \
             || bad="$bad $SSHD_MAIN_CONFIG"
     fi
 

@@ -109,6 +109,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ob-bastion-setup`, `ob-uninstall`, `ob-post-upgrade`: a `cmd | grep -q`
+  test under `pipefail` could answer "no" when the line was there, because
+  `grep -q` stops reading at the first match and the command upstream may
+  then die of `SIGPIPE`. The setup could leave `atd` unmasked or keep the
+  ssh-proxy configuration, the uninstaller keep its own timer drop-ins, and
+  the upgrade check report a fixed `AuthorizedPrincipalsCommand` as wrong.
+  These tests now read from a process substitution (ShellCheck SC2337).
 - pam-access, ssh-ca: the portal buttons that copy the PAM token and the SSH
   certificate did nothing when the portal was served over plain HTTP. They
   now work there too (#451).

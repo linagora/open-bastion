@@ -194,7 +194,7 @@ install_theme() {
         exit 1
     fi
 
-    cp -r "$src_dir"/* "$THEME_DIR/"
+    cp -R "$src_dir"/* "$THEME_DIR/"
 
     cat > "$THEME_DIR/index.theme" << EOF
 [theme]
