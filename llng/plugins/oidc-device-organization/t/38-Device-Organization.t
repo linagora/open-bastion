@@ -91,7 +91,7 @@ sub enroll {
     );
     my ($csrf) =
       $res->[2]->[0] =~
-      m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+      m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
     $query = buildForm(
         { user_code => $user_code, action => 'approve', token => $csrf } );
     $res = $op->_post(

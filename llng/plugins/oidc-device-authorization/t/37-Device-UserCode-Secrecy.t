@@ -202,7 +202,7 @@ sub submit {
         accept => 'text/html'
     );
     my ($csrf) =
-      $r->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+      $r->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
     my $q =
       buildForm( { user_code => $code, action => 'approve', token => $csrf } );
     @logs = ();

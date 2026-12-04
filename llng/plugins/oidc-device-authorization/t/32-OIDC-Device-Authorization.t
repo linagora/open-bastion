@@ -164,7 +164,7 @@ count(1);
 
 # Extract CSRF token from the form
 my ($csrf_token) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 ok( $csrf_token, "Got CSRF token from form" );
 count(1);
 
@@ -318,7 +318,7 @@ ok(
 count(1);
 
 my ($csrf_token2) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 ok( $csrf_token2, "Got CSRF token from form for denial" );
 count(1);
 
@@ -454,7 +454,7 @@ ok(
 count(1);
 
 my ($csrf_token_pkce) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 
 # User approves the device
 $query = buildForm( {
@@ -536,7 +536,7 @@ ok(
 count(1);
 
 my ($csrf_token_plain) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 
 # User approves the device
 $query = buildForm( {
@@ -617,7 +617,7 @@ ok(
 count(1);
 
 my ($csrf_token_noverifier) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 
 # User approves
 $query = buildForm( {
@@ -695,7 +695,7 @@ ok(
 count(1);
 
 my ($csrf_token_invalid) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 
 # User approves
 $query = buildForm( {
@@ -822,7 +822,7 @@ ok(
 count(1);
 
 my ($csrf_token_req) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 
 # User approves the device
 $query = buildForm( {
