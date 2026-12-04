@@ -82,7 +82,7 @@ like( $res->[2]->[0], qr/deviceform/,
 count(1);
 
 my ($csrf) =
-  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+  $res->[2]->[0] =~ m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
 ok( $csrf, "Got CSRF token" );
 count(1);
 

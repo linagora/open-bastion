@@ -102,7 +102,7 @@ sub decide {
     );
     my ($csrf) =
       $res->[2]->[0] =~
-      m%<input type="hidden" name="token" value="([\d_]+?)" />%;
+      m%<input type="hidden" name="token" value="([0-9a-f_]+?)" />%;
     my $query =
       buildForm( { user_code => $user_code, action => $action, token => $csrf } );
     return $op->_post(

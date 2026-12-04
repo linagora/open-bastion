@@ -130,6 +130,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Documentation: `lemonldap-ng-store` and the default `Autoloader` come with
+  LemonLDAP::NG 2.25, not 2.24, which only brings fixes over 2.23. The
+  plugin READMEs, the installation guide and the quick start now say 2.25.0.
+- oidc-device-authorization, oidc-device-organization: the tests pass with
+  LemonLDAP::NG 2.24, whose form tokens are now `<time>_<hexadecimal>`.
 - `ob-bastion-setup`, `ob-uninstall`, `ob-post-upgrade`: a `cmd | grep -q`
   test under `pipefail` could answer "no" when the line was there, because
   `grep -q` stops reading at the first match and the command upstream may

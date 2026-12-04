@@ -108,7 +108,7 @@ sudo lemonldap-ng-store install pam-access ssh-ca \
     oidc-device-authorization oidc-device-organization
 ```
 
-On LLNG ≥ 2.24.0, the `Autoloader` plugin is enabled by default and each
+On LLNG ≥ 2.25.0, the `Autoloader` plugin is enabled by default and each
 plugin loads as soon as its activation key (e.g. `pamAccessActivation=1`,
 `sshCaActivation=1`) is truthy in the config — no `customPlugins` edit
 needed. On older LLNG, add `--activate` to the `install` command (or
@@ -133,7 +133,7 @@ sudo apt install \
 ```
 
 The `linagora-lemonldap-ng-store` package is pulled in automatically on
-LLNG < 2.24.0 so that autoload works the same way.
+LLNG < 2.25.0 so that autoload works the same way.
 
 See the
 [plugins store README](https://github.com/linagora/lemonldap-ng-plugins#readme)

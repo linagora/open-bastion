@@ -120,7 +120,7 @@ First, register Linagora's plugins store, then install the plugins:
         pam-access \
         ssh-ca
 
-With LLNG ≥ 2.24.0, the ``Autoloader`` plugin is enabled by default and
+With LLNG ≥ 2.25.0, the ``Autoloader`` plugin is enabled by default and
 each plugin loads as soon as its activation key
 (e.g. ``pamAccessActivation=1``, ``sshCaActivation=1``) is truthy in the
 config.

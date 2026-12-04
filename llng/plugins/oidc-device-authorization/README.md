@@ -21,7 +21,7 @@ for LemonLDAP::NG.
 
 ## Installation
 
-With `lemonldap-ng-store` _(LLNG >= 2.24.0)_ or [linagora-lemonldap-ng-store](../../README.md#installation-with-debian-packages):
+With `lemonldap-ng-store` _(LLNG >= 2.25.0)_ or [linagora-lemonldap-ng-store](../../README.md#installation-with-debian-packages):
 
 ```bash
 sudo lemonldap-ng-store install oidc-device-authorization
