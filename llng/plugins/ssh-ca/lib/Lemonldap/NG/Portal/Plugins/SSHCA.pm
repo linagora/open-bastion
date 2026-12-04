@@ -665,7 +665,7 @@ sub _rateLimitSign {
             limit   => $max,
         );
         push @{ $req->respHeaders }, 'Retry-After' => $retry;
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             {
                 error       => 'Rate limit exceeded',
@@ -780,7 +780,7 @@ sub sshCaSign {
         $resign = 1 if ( $c->{fingerprint} || '' ) eq $fingerprint;
         next unless ( $c->{label} || '' ) eq $label;
         next if ( $c->{fingerprint} || '' ) eq $fingerprint;
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Label already used for another key' },
             code => 409
@@ -804,7 +804,7 @@ sub sshCaSign {
             active  => $active,
             limit   => $maxCerts,
         );
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             {
                 error => 'Certificate quota reached',
@@ -955,7 +955,7 @@ sub sshCaSign {
         # a bug of this portal (issue #476).
         my $unavailable =
           $result && ( $result->{error} || '' ) eq 'unavailable';
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Failed to sign SSH key' },
             code => $unavailable ? 503 : 500
@@ -968,7 +968,7 @@ sub sshCaSign {
     $serial = $result->{serial};
     unless ( $self->_validSerial($serial) ) {
         $self->logger->error('SSH CA sign: signer returned no usable serial');
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Failed to sign SSH key' },
             code => 500
@@ -1021,7 +1021,7 @@ sub sshCaSign {
         validity    => $validityMinutes,
     );
 
-    return $self->p->sendJSONresponse(
+    return $self->_sendJSON(
         $req,
         {
             certificate => $result->{certificate},
@@ -1404,6 +1404,33 @@ sub _toChars {
     return $s if !defined $s or utf8::is_utf8($s) or $s !~ /[\x80-\xff]/;
     my $chars = eval { Encode::decode( 'UTF-8', "$s", Encode::FB_CROAK ) };
     return defined $chars ? $chars : $s;
+}
+
+# HELPER: answer $body as JSON, as sendJSONresponse (same arguments).
+# LLNG < 2.24 encodes the body without its utf8 option and downgrades the
+# result: a character string is sent as Latin-1, and one above U+00FF dies
+# (#490). There, send the strings as UTF-8 bytes, which that encoder copies
+# unchanged. A core whose encoder produces UTF-8 gets the characters.
+sub _sendJSON {
+    my ( $self, $req, $body, %args ) = @_;
+    my $json = $Lemonldap::NG::Common::PSGI::_json;
+    $body = _utf8Bytes($body)
+      unless ref $json and $json->can('get_utf8') and $json->get_utf8;
+    return $self->p->sendJSONresponse( $req, $body, %args );
+}
+
+# HELPER: a copy of $data where every non-ASCII string is UTF-8 bytes. Other
+# values, such as numbers and booleans, are kept as they are.
+sub _utf8Bytes {
+    my ($data) = @_;
+    return [ map { _utf8Bytes($_) } @$data ] if ref $data eq 'ARRAY';
+    return { map { ( $_ => _utf8Bytes( $data->{$_} ) ) } keys %$data }
+      if ref $data eq 'HASH';
+    return $data if !defined $data or ref $data;
+
+    # Test a copy: matching a number would make the encoder see a string
+    my $s = $data;
+    return $s =~ /[^\x00-\x7f]/ ? Encode::encode_utf8($s) : $data;
 }
 
 # HELPER: random hexadecimal string of $bytes bytes (key ID nonce).
@@ -2169,7 +2196,7 @@ sub sshMyCerts {
     @certs =
       sort { ( $b->{issued_at} || 0 ) <=> ( $a->{issued_at} || 0 ) } @certs;
 
-    return $self->p->sendJSONresponse( $req, { certificates => \@certs } );
+    return $self->_sendJSON( $req, { certificates => \@certs } );
 }
 
 # POST /ssh/myrevoke - User revokes one of their own certificates.
@@ -2197,7 +2224,7 @@ sub sshMyCertRevoke {
     # certificates, and answering "not found" on it would look like a
     # successful no-op — refuse instead.
     unless ( defined $self->_legacyCerts( $req->userData ) ) {
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Corrupted certificate data' },
             code => 500
@@ -2215,7 +2242,7 @@ sub sshMyCertRevoke {
     for my $cert (@$sshCerts) {
         if ( ( $cert->{serial} || '' ) eq $serial ) {
             if ( $cert->{revoked_at} ) {
-                return $self->p->sendJSONresponse(
+                return $self->_sendJSON(
                     $req,
                     { error => 'Certificate already revoked' },
                     code => 400
@@ -2224,7 +2251,7 @@ sub sshMyCertRevoke {
 
             # Its serial went into the KRL when it was replaced.
             if ( $cert->{superseded_at} ) {
-                return $self->p->sendJSONresponse(
+                return $self->_sendJSON(
                     $req,
                     { error => 'Certificate already superseded' },
                     code => 400
@@ -2238,7 +2265,7 @@ sub sshMyCertRevoke {
         }
     }
     unless ($target) {
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Certificate not found' },
             code => 404
@@ -2268,7 +2295,7 @@ sub sshMyCertRevoke {
         krl_update => $krlOk ? 'success' : 'failed',
     );
 
-    return $self->p->sendJSONresponse(
+    return $self->_sendJSON(
         $req,
         {
             result      => 1,
@@ -2490,7 +2517,7 @@ sub sshCertsList {
         @certs = splice( @certs, $offset, $limit );
     }
 
-    return $self->p->sendJSONresponse(
+    return $self->_sendJSON(
         $req,
         {
             certificates => \@certs,
@@ -2570,7 +2597,7 @@ sub sshCertRevoke {
     );
 
     unless ( $psession && !$psession->error ) {
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Session not found' },
             code => 404
@@ -2582,7 +2609,7 @@ sub sshCertRevoke {
     # persistent session ids to the admin UI, so anything else here is a
     # caller mistake or a forged request.
     unless ( ( $psession->data->{_session_kind} // '' ) eq 'Persistent' ) {
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Session not found' },
             code => 404
@@ -2592,7 +2619,7 @@ sub sshCertRevoke {
     # Get SSH certs from session. As in sshMyCertRevoke, a corrupted legacy
     # array means we cannot honestly say a serial is absent.
     unless ( defined $self->_legacyCerts( $psession->data ) ) {
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Corrupted certificate data' },
             code => 500
@@ -2609,7 +2636,7 @@ sub sshCertRevoke {
     for my $cert (@$sshCerts) {
         if ( ( $cert->{serial} // '' ) eq $serial ) {
             if ( $cert->{revoked_at} ) {
-                return $self->p->sendJSONresponse(
+                return $self->_sendJSON(
                     $req,
                     { error => 'Certificate already revoked' },
                     code => 400
@@ -2618,7 +2645,7 @@ sub sshCertRevoke {
 
             # Its serial went into the KRL when it was replaced.
             if ( $cert->{superseded_at} ) {
-                return $self->p->sendJSONresponse(
+                return $self->_sendJSON(
                     $req,
                     { error => 'Certificate already superseded' },
                     code => 400
@@ -2635,7 +2662,7 @@ sub sshCertRevoke {
     }
 
     unless ($found) {
-        return $self->p->sendJSONresponse(
+        return $self->_sendJSON(
             $req,
             { error => 'Certificate not found' },
             code => 404
@@ -2670,7 +2697,7 @@ sub sshCertRevoke {
         krl_update => $krlUpdated ? 'success' : 'failed',
     );
 
-    return $self->p->sendJSONresponse(
+    return $self->_sendJSON(
         $req,
         {
             result      => 1,

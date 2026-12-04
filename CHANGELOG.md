@@ -135,6 +135,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plugin READMEs, the installation guide and the quick start now say 2.25.0.
 - oidc-device-authorization, oidc-device-organization: the tests pass with
   LemonLDAP::NG 2.24, whose form tokens are now `<time>_<hexadecimal>`.
+- ssh-ca: on LemonLDAP::NG 2.23, a JSON answer holding a non-ASCII value,
+  such as a principal or key ID built from `José`, was sent as Latin-1 under
+  `charset=utf-8`, and a character above U+00FF made the answer fail. Every
+  ssh-ca JSON answer now goes through a helper that sends the strings as
+  UTF-8 bytes when the core does not encode them itself (#490).
 - `ob-bastion-setup`, `ob-uninstall`, `ob-post-upgrade`: a `cmd | grep -q`
   test under `pipefail` could answer "no" when the line was there, because
   `grep -q` stops reading at the first match and the command upstream may
