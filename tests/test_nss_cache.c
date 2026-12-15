@@ -273,7 +273,7 @@ static int test_name_roundtrip_dotted(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("john.doe", 12346, "John Doe");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -303,7 +303,7 @@ static int test_name_outside_grammar_refused(void)
 
     reset_cache_dirs();
     struct passwd in = make_user("Mallory", 12347, "");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
     char path[512];
     snprintf(path, sizeof(path), "%s/Mallory", test_cache_byname());
     return access(path, F_OK) != 0;
@@ -314,7 +314,7 @@ static int test_name_roundtrip(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("alice", 12345, "Alice Example");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -337,7 +337,7 @@ static int test_name_roundtrip_empty_gecos(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("nogecos", 20001, "");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -355,7 +355,7 @@ static int test_uid_roundtrip_and_key_check(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("byuid", 31337, "By Uid");
-    file_cache_save(&in);
+    file_cache_save_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -434,7 +434,7 @@ static int test_oversized_gecos_is_trimmed_not_poisoned(void)
     huge[sizeof(huge) - 1] = '\0';
 
     struct passwd in = make_user("bigg", 70001, huge);
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[4096];
@@ -462,7 +462,7 @@ static int test_separator_in_gecos_is_folded(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("colon", 70002, "Doe:John\nx:y");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -489,7 +489,7 @@ static int test_gecos_trim_keeps_utf8_valid(void)
     accents[n] = '\0';
 
     struct passwd in = make_user("accent", 70003, accents);
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[4096];
@@ -556,7 +556,7 @@ static int test_unrepresentable_home_refuses_write(void)
     reset_cache_dirs();
     struct passwd in = make_user("weird", 70004, "Weird");
     in.pw_dir = (char *)"/home/we:ird";
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     char path[512];
     struct stat st;
@@ -569,7 +569,7 @@ static int test_unrepresentable_home_refuses_write(void)
     if (stat(tmp, &st) == 0) return 0;
 
     /* Same rule for the uid-keyed cache. */
-    file_cache_save(&in);
+    file_cache_save_at(&in, time(NULL));
     snprintf(path, sizeof(path), "%s/70004", test_cache_root());
     if (stat(path, &st) == 0) return 0;
     return 1;
@@ -587,7 +587,7 @@ static int test_oversized_home_refuses_write(void)
 
     struct passwd in = make_user("longhome", 70005, "");
     in.pw_dir = longhome;
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     char path[512];
     struct stat st;
@@ -801,7 +801,7 @@ static int test_name_save_rejects_unsafe(void)
     reset_cache_dirs();
     struct passwd in = make_user("../evil", 40000, "");
     in.pw_dir = (char *)"/home/evil";
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct stat st;
     if (stat(test_cache_byname(), &st) == 0) {
@@ -822,7 +822,7 @@ static int test_load_rejects_writable_file(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("victim", 12345, "Victim");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -845,7 +845,7 @@ static int test_load_rejects_writable_dir(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("victim", 12345, "Victim");
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     struct passwd out = {0};
     char buf[1024];
@@ -863,14 +863,14 @@ static int test_save_rejects_writable_dir(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("victim", 12345, "Victim");
-    file_cache_save_by_name(&in);          /* creates the dirs */
+    file_cache_save_by_name_at(&in, time(NULL));          /* creates the dirs */
 
     char path[512];
     snprintf(path, sizeof(path), "%s/victim", test_cache_byname());
     if (unlink(path) != 0) return 0;
     if (chmod(test_cache_byname(), 0777) != 0) return 0;
 
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
     int refused = (access(path, F_OK) != 0);
     chmod(test_cache_byname(), 0711);
     return refused;
@@ -887,8 +887,8 @@ static int test_cache_dirs_are_0711_entries_0644(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("modecheck", 50000, "Mode Check");
-    file_cache_save_by_name(&in);
-    file_cache_save(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
+    file_cache_save_at(&in, time(NULL));
 
     struct stat st;
     if (stat(test_cache_root(), &st) != 0) return 0;
@@ -904,7 +904,7 @@ static int test_cache_dirs_are_0711_entries_0644(void)
      * on the next write, not left wide open. */
     if (chmod(test_cache_root(), 0755) != 0) return 0;
     if (chmod(test_cache_byname(), 0755) != 0) return 0;
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
     if (stat(test_cache_root(), &st) != 0 || (st.st_mode & 07777) != 0711) return 0;
     if (stat(test_cache_byname(), &st) != 0 || (st.st_mode & 07777) != 0711) return 0;
     return 1;
@@ -920,7 +920,7 @@ static int test_stale_temp_file_does_not_block_save(void)
 {
     reset_cache_dirs();
     struct passwd in = make_user("retry", 60001, "Retry");
-    file_cache_save_by_name(&in);          /* creates the dirs */
+    file_cache_save_by_name_at(&in, time(NULL));          /* creates the dirs */
 
     char entry[512], tmp[512];
     snprintf(entry, sizeof(entry), "%s/retry", test_cache_byname());
@@ -935,7 +935,7 @@ static int test_stale_temp_file_does_not_block_save(void)
     if (fchmod(fileno(f), 0600) != 0) { fclose(f); return 0; }
     fclose(f);
 
-    file_cache_save_by_name(&in);
+    file_cache_save_by_name_at(&in, time(NULL));
 
     /* The entry must have been published... */
     struct passwd out = {0};
@@ -998,7 +998,7 @@ static int test_file_cache_save_privileges(void)
     char entry[256];
     snprintf(entry, sizeof(entry), "%s/%u", CACHE_DIR, (unsigned)pw.pw_uid);
 
-    file_cache_save(&pw);
+    file_cache_save_at(&pw, time(NULL));
 
     struct stat st;
     if (geteuid() != CACHE_TRUSTED_UID) {

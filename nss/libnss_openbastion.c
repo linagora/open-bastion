@@ -624,6 +624,21 @@ static void maybe_reload_server_token(void)
     pthread_mutex_unlock(&g_init_lock);
 }
 
+/*
+ * A numeric key whose value is not a number in its range keeps the value it
+ * had. Say so: a cache_ttl = 172800 meant as two days used to run on the
+ * 300-second default without a word (#493). load_config() runs once per
+ * process, so this is one line per process for as long as the file is wrong,
+ * like the cache-directory warnings.
+ */
+static void warn_ignored_value(const char *key, const char *value,
+                               const char *expected)
+{
+    syslog(LOG_WARNING,
+           "libnss_openbastion: %s: ignoring '%s = %.64s' (expected %s)",
+           NSS_OB_CONF, key, value, expected);
+}
+
 /* Load configuration */
 static int load_config(nss_llng_config_t *config)
 {
@@ -713,6 +728,8 @@ static int load_config(nss_llng_config_t *config)
             int timeout;
             if (safe_parse_int(value, &timeout, 1, 300) == 0) {
                 config->timeout = timeout;
+            } else {
+                warn_ignored_value(key, value, "seconds, 1 to 300");
             }
         }
         else if (strcmp(key, "verify_ssl") == 0) {
@@ -723,6 +740,8 @@ static int load_config(nss_llng_config_t *config)
             int cache_ttl;
             if (safe_parse_int(value, &cache_ttl, 0, 86400) == 0) {
                 config->cache_ttl = cache_ttl;
+            } else {
+                warn_ignored_value(key, value, "seconds, 0 to 86400");
             }
         }
         else if (strcmp(key, "default_shell") == 0) {
@@ -750,30 +769,40 @@ static int load_config(nss_llng_config_t *config)
             uid_t min_uid;
             if (safe_parse_uid(value, &min_uid) == 0) {
                 config->min_uid = min_uid;
+            } else {
+                warn_ignored_value(key, value, "a uid");
             }
         }
         else if (strcmp(key, "max_uid") == 0) {
             uid_t max_uid;
             if (safe_parse_uid(value, &max_uid) == 0) {
                 config->max_uid = max_uid;
+            } else {
+                warn_ignored_value(key, value, "a uid");
             }
         }
         else if (strcmp(key, "min_gid") == 0) {
             gid_t min_gid;
             if (safe_parse_gid(value, &min_gid) == 0) {
                 config->min_gid = min_gid;
+            } else {
+                warn_ignored_value(key, value, "a gid");
             }
         }
         else if (strcmp(key, "max_gid") == 0) {
             gid_t max_gid;
             if (safe_parse_gid(value, &max_gid) == 0) {
                 config->max_gid = max_gid;
+            } else {
+                warn_ignored_value(key, value, "a gid");
             }
         }
         else if (strcmp(key, "default_gid") == 0) {
             gid_t default_gid;
             if (safe_parse_gid(value, &default_gid) == 0) {
                 config->default_gid = default_gid;
+            } else {
+                warn_ignored_value(key, value, "a gid");
             }
         }
         else if (strcmp(key, "service_accounts_file") == 0) {
@@ -1272,16 +1301,9 @@ static int build_cache_line(char *out, size_t outlen, const struct passwd *pw,
  * open_cache_dir_write) using O_NOFOLLOW, which closes the symlink/TOCTOU
  * vector: the path the dir fd refers to cannot be swapped out under us.
  */
-static void file_cache_write_atomic_at(int dirfd, const char *leaf,
-                                       const struct passwd *pw)
+static void file_cache_write_record_at(int dirfd, const char *leaf,
+                                      const char *record, size_t reclen)
 {
-    /* Serialize FIRST: a record that cannot be read back must not reach the
-     * directory at all, not even as a temp file we would then have to clean
-     * up. build_cache_line() has already logged the reason. */
-    char record[CACHE_LINE_MAX + 2];
-    int reclen = build_cache_line(record, sizeof(record), pw, time(NULL));
-    if (reclen < 0) return;
-
     char tmpleaf[128];
     int tlen = snprintf(tmpleaf, sizeof(tmpleaf), ".tmp.%s.%ld",
                         leaf, (long)getpid());
@@ -1325,7 +1347,7 @@ static void file_cache_write_atomic_at(int dirfd, const char *leaf,
     /* Format: username:uid:gid:gecos:home:shell:timestamp, bounded by
      * build_cache_line() above so the readers' fgets() buffer always holds a
      * whole record. */
-    fwrite(record, 1, (size_t)reclen, f);
+    fwrite(record, 1, reclen, f);
 
     /*
      * File mode 0644, owned by the cache owner. It deliberately stays readable
@@ -1387,8 +1409,29 @@ static void file_cache_write_atomic_at(int dirfd, const char *leaf,
     }
 }
 
-/* Save user info to per-UID file cache (atomically, via a verified dir fd). */
-static void file_cache_save(const struct passwd *pw)
+/*
+ * Serialize `pw` as written at `stamp` and publish it under `leaf`.
+ *
+ * Serialize FIRST: a record that cannot be read back must not reach the
+ * directory at all, not even as a temp file we would then have to clean up.
+ * build_cache_line() has already logged the reason.
+ */
+static void file_cache_write_atomic_at(int dirfd, const char *leaf,
+                                       const struct passwd *pw, time_t stamp)
+{
+    char record[CACHE_LINE_MAX + 2];
+    int reclen = build_cache_line(record, sizeof(record), pw, stamp);
+    if (reclen < 0) return;
+    file_cache_write_record_at(dirfd, leaf, record, (size_t)reclen);
+}
+
+/*
+ * Save user info to per-UID file cache (atomically, via a verified dir fd),
+ * stamped `stamp`. The LLNG path passes the one instant it also stamps the
+ * per-name record with, so the two leaves of one answer always expire
+ * together (#493).
+ */
+static void file_cache_save_at(const struct passwd *pw, time_t stamp)
 {
     if (!pw || !pw->pw_name) return;
 
@@ -1414,17 +1457,17 @@ static void file_cache_save(const struct passwd *pw)
         return;
     }
 
-    file_cache_write_atomic_at(dirfd, leaf, pw);
+    file_cache_write_atomic_at(dirfd, leaf, pw, stamp);
     close(dirfd);
 }
 
 /* Save user info to per-name file cache (atomically, via a verified dir fd).
- * Only the LLNG-success path in getpwnam_r calls it. */
-static void file_cache_save_by_name(const struct passwd *pw)
+ * Only the LLNG-success paths in getpwnam_r call it. */
+static void file_cache_save_by_name_at(const struct passwd *pw, time_t stamp)
 {
     if (!pw || !pw->pw_name) return;
 
-    /* Same owner-only rule as file_cache_save(); see the comment there. */
+    /* Same owner-only rule as file_cache_save_at(); see the comment there. */
     if (geteuid() != CACHE_TRUSTED_UID) return;
 
     /* Defense in depth: never turn an unexpected name into a path. */
@@ -1436,7 +1479,7 @@ static void file_cache_save_by_name(const struct passwd *pw)
 
     /* CACHE_DIR_BYNAME lives inside CACHE_DIR, so the parent must exist (and be
      * trusted) before the subdirectory can be created. getpwnam_r happens to
-     * call file_cache_save() first, but do not depend on the call order. */
+     * call file_cache_save_at() first, but do not depend on the call order. */
     int parentfd = open_cache_dir_write(CACHE_DIR);
     if (parentfd < 0) return;
     close(parentfd);
@@ -1444,7 +1487,7 @@ static void file_cache_save_by_name(const struct passwd *pw)
     int dirfd = open_cache_dir_write(CACHE_DIR_BYNAME);
     if (dirfd < 0) return;  /* never fall back to path-based writes */
 
-    file_cache_write_atomic_at(dirfd, pw->pw_name, pw);
+    file_cache_write_atomic_at(dirfd, pw->pw_name, pw, stamp);
     close(dirfd);
 }
 
@@ -1653,6 +1696,129 @@ static int file_cache_load_by_name(const char *name, struct passwd *pw,
                                    NULL, name, out_created);
     close(dirfd);
     return rc;
+}
+
+/*
+ * Restore the per-uid entry of `name` from its per-name entry (#493).
+ *
+ * The two leaves of one portal answer are written together, but nothing ties
+ * their lives together afterwards: a root process that judges the per-uid
+ * leaf expired unlinks it (file_cache_parse_into), and it never looks at the
+ * per-name one. One that started before cache_ttl was raised still holds the
+ * old, shorter TTL and does exactly that. From then on every getpwnam() is
+ * answered from the per-name leaf, which writes nothing, while getpwuid() --
+ * which cannot ask the portal about a uid -- fails until the per-name leaf
+ * expires too: up to cache_ttl, during which ob-login-shell refuses the user
+ * and an outgoing ssh says "No user exists for uid".
+ *
+ * So a root lookup served by name puts the per-uid leaf back when it is
+ * missing or unusable. It copies the per-name record byte for byte rather
+ * than re-serializing the struct passwd it was served: that one carries the
+ * forced shell, and the copy must keep the record's own write time, so that
+ * it never outlives the entry it was made from.
+ *
+ * A per-uid leaf that holds a valid record is left alone, even one naming
+ * someone else: settling a uid shared by two names is not this function's
+ * job. Root only, like every other write to this cache.
+ */
+static void file_cache_heal_uid(const char *name, uid_t uid)
+{
+    if (geteuid() != CACHE_TRUSTED_UID) return;
+    if (!ob_valid_username(name)) return;
+
+    /* Usable as it is? (An expired or unparsable one is unlinked here.) */
+    struct passwd cur;
+    char curbuf[CACHE_LINE_MAX + 64];
+    time_t cur_created;
+    int r = file_cache_load_by_uid(uid, &cur, curbuf, sizeof(curbuf), &cur_created);
+    if (r != -1) return;
+
+    int namefd = open_cache_dir_read(CACHE_DIR_BYNAME);
+    if (namefd < 0) return;
+    FILE *f = open_cache_file_verified(namefd, name);
+    close(namefd);
+    if (!f) return;
+
+    char line[CACHE_LINE_MAX + 2];
+    char *got = fgets(line, sizeof(line), f);
+    fclose(f);
+    if (!got || !strchr(line, '\n')) return;
+
+    /* It is the record that was just served, unless a root process replaced
+     * it in between: check that it still names this user and this uid. */
+    char copy[sizeof(line)];
+    char *fields[7];
+    char want_uid[32];
+    snprintf(copy, sizeof(copy), "%s", line);
+    snprintf(want_uid, sizeof(want_uid), "%u", (unsigned)uid);
+    if (split_cache_line(copy, fields) != 0 ||
+        strcmp(fields[0], name) != 0 || strcmp(fields[1], want_uid) != 0) {
+        return;
+    }
+
+    int dirfd = open_cache_dir_write(CACHE_DIR);
+    if (dirfd < 0) return;
+    file_cache_write_record_at(dirfd, want_uid, line, strlen(line));
+    close(dirfd);
+    syslog(LOG_NOTICE,
+           "libnss_openbastion: restored the per-uid cache entry of %s (uid %u) "
+           "from its per-name entry", name, (unsigned)uid);
+}
+
+/*
+ * Forget a user the portal says it does not know: the per-name leaf, and the
+ * per-uid leaf when it names that user. Root only; unlinkat() would fail for
+ * anyone else anyway.
+ */
+static void file_cache_drop(const char *name, uid_t uid)
+{
+    if (geteuid() != CACHE_TRUSTED_UID) return;
+    if (!ob_valid_username(name)) return;
+
+    int namefd = open_cache_dir_read(CACHE_DIR_BYNAME);
+    if (namefd >= 0) {
+        unlinkat(namefd, name, 0);
+        close(namefd);
+    }
+
+    struct passwd cur;
+    char curbuf[CACHE_LINE_MAX + 64];
+    time_t cur_created;
+    if (file_cache_load_by_uid(uid, &cur, curbuf, sizeof(curbuf), &cur_created) == 0 &&
+        strcmp(cur.pw_name, name) == 0) {
+        int dirfd = open_cache_dir_read(CACHE_DIR);
+        if (dirfd >= 0) {
+            char leaf[32];
+            snprintf(leaf, sizeof(leaf), "%u", (unsigned)uid);
+            unlinkat(dirfd, leaf, 0);
+            close(dirfd);
+        }
+    }
+}
+
+/*
+ * Should this lookup ask the portal again although the record it found on disk
+ * is still valid? Only when a root caller asks for it through the environment
+ * -- ob-heartbeat does, for the users of the open sessions -- and only past
+ * half the record's life.
+ *
+ * Only root can refresh this cache: the portal needs the root-only server
+ * token. A session's own processes therefore depend on a root lookup coming
+ * by before the entry expires, and an idle session used to lose its identity
+ * cache_ttl after the last one. The heartbeat is that lookup. Doing it on every
+ * root lookup instead would put a portal timeout in front of every login and
+ * every sudo during an outage, for records that can still be served.
+ *
+ * secure_getenv(): never honoured in a set-user-ID program such as sudo.
+ */
+#define NSS_REFRESH_ENV "OB_NSS_REFRESH_AHEAD"
+
+static int refresh_ahead_due(time_t created)
+{
+    if (geteuid() != CACHE_TRUSTED_UID) return 0;
+    const char *v = secure_getenv(NSS_REFRESH_ENV);
+    if (!v || strcmp(v, "1") != 0) return 0;
+    return (long)(time(NULL) - created) >= (long)(g_config.cache_ttl / 2);
 }
 
 /*
@@ -2604,7 +2770,45 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
         *errnop = ERANGE;
         return NSS_STATUS_TRYAGAIN;
     }
+    if (fr == 0 && refresh_ahead_due(file_created)) {
+        /* A root refresher asked for a fresh answer (see refresh_ahead_due).
+         * The query writes into the caller's buffer: on a transient failure
+         * the record still on disk is read back and served, it is within its
+         * TTL. */
+        uid_t cached_uid = result->pw_uid;
+        maybe_reload_server_token();
+        int rq = query_llng_userinfo(name, result, buffer, buflen);
+        if (rq == 0) {
+            time_t now = time(NULL);
+            cache_add_at(name, result, 1, now);
+            file_cache_save_at(result, now);
+            file_cache_save_by_name_at(result, now);
+            g_in_nss_lookup = 0;
+            return NSS_STATUS_SUCCESS;
+        }
+        if (rq == NSS_BUFFER_TOO_SMALL) {
+            g_in_nss_lookup = 0;
+            *errnop = ERANGE;
+            return NSS_STATUS_TRYAGAIN;
+        }
+        if (rq == 1) {
+            /* Authoritative: the portal no longer knows this name. */
+            file_cache_drop(name, cached_uid);
+            cache_add(name, NULL, 0);
+            g_in_nss_lookup = 0;
+            *errnop = ENOENT;
+            return NSS_STATUS_NOTFOUND;
+        }
+        fr = file_cache_load_by_name(name, result, buffer, buflen, &file_created);
+        if (fr == NSS_BUFFER_TOO_SMALL) {
+            g_in_nss_lookup = 0;
+            *errnop = ERANGE;
+            return NSS_STATUS_TRYAGAIN;
+        }
+    }
     if (fr == 0) {
+        /* A root lookup puts back a missing per-uid leaf (#493). */
+        file_cache_heal_uid(name, result->pw_uid);
         /* Promote with the record's ORIGINAL age, not time(NULL): the memory
          * copy must expire when the on-disk record would have. */
         cache_add_at(name, result, 1, file_created);
@@ -2642,12 +2846,13 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
     }
 
     if (qr == 0) {
-        /* Add to memory cache */
-        cache_add(name, result, 1);
+        /* One instant for all three copies, so that they expire together. */
+        time_t now = time(NULL);
+        cache_add_at(name, result, 1, now);
         /* Also save to file cache for cross-process lookups: by UID (getpwuid)
          * and by name (getpwnam, which has no external cache in front of it). */
-        file_cache_save(result);
-        file_cache_save_by_name(result);
+        file_cache_save_at(result, now);
+        file_cache_save_by_name_at(result, now);
         g_in_nss_lookup = 0;
         return NSS_STATUS_SUCCESS;
     }

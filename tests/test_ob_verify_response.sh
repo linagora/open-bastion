@@ -646,17 +646,18 @@ check "ob-heartbeat, ob-session-monitor, ob-bastion-id use ob_pam_post${bad:+ (n
 
 # The JWKS is state: the default sso_jwks_file is under /var/lib/open-bastion,
 # which the unit may write (the rotation renames into jwks/), while /etc stays
-# read-only under ProtectSystem=strict.
+# read-only under ProtectSystem=strict. The only other writable path is the NSS
+# cache the run refreshes for the session users (#493).
 unit="$ROOT_DIR/systemd/ob-heartbeat.service"
 bad=""
 grep -qx 'ProtectSystem=strict' "$unit" || bad="$bad not-strict"
-grep -qx 'ReadWritePaths=/var/lib/open-bastion' "$unit" || bad="$bad rw:$(grep '^ReadWritePaths=' "$unit")"
+grep -qx 'ReadWritePaths=/var/lib/open-bastion -/var/cache/nss_llng' "$unit" || bad="$bad rw:$(grep '^ReadWritePaths=' "$unit")"
 grep -q '^ReadWritePaths=.*/etc' "$unit" && bad="$bad etc-writable"
 grep -q '^ReadOnlyPaths=' "$unit" && bad="$bad read-only-exceptions"
 grep -q '"/var/lib/open-bastion/jwks/sso-jwks.json"' "$ROOT_DIR/include/config.h" || bad="$bad pam-default"
 grep -q '"/var/lib/open-bastion/jwks/sso-jwks.json"' "$ROOT_DIR/nss/libnss_openbastion.c" || bad="$bad nss-default"
 grep -q 'OB_RS_JWKS:-/var/lib/open-bastion/jwks/sso-jwks.json' "$ROOT_DIR/scripts/ob-sign-lib.sh" || bad="$bad lib-default"
-check "ob-heartbeat.service writes /var/lib/open-bastion only, where the JWKS lives by default" \
+check "ob-heartbeat.service writes /var/lib/open-bastion (where the JWKS lives by default) and the NSS cache only" \
     "$([ -z "$bad" ]; echo $?)" "$bad"
 
 echo

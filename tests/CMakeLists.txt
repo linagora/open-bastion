@@ -487,6 +487,25 @@ target_link_libraries(test_nss_signed
 )
 add_test(NAME test_nss_signed COMMAND test_nss_signed)
 
+# The per-uid and per-name cache entries of one user stay together (#493):
+# restored by a root lookup by name, refreshed ahead of expiry on request.
+# Same pattern as test_nss_signed, against tests/mock_portal.h.
+add_executable(test_nss_uid_heal test_nss_uid_heal.c ../src/str_utils.c ../src/ob_jws.c ../src/ob_sign.c)
+target_compile_definitions(test_nss_uid_heal PRIVATE _GNU_SOURCE)
+target_include_directories(test_nss_uid_heal PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${CURL_INCLUDE_DIRS}
+    ${JSON_C_INCLUDE_DIRS}
+    ${OPENSSL_INCLUDE_DIRS}
+)
+target_link_libraries(test_nss_uid_heal
+    ${CURL_LIBRARIES}
+    ${JSON_C_LIBRARIES}
+    ${OPENSSL_LIBRARIES}
+    pthread
+)
+add_test(NAME test_nss_uid_heal COMMAND test_nss_uid_heal)
+
 # The one base64 decoder (#480, #481): named cases for both grammars, and the
 # two decoders it replaced, copied in, compared with it on generated input.
 # SSH_KEY_POLICY_TEST exposes ssh_key_policy.c's blob_b64_decode() to the test.

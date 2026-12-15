@@ -502,6 +502,107 @@ test_keep_bastion_id() {
     fi
 }
 
+# ── #493: the NSS entries of the session users are refreshed ──
+# Each stand-in getent logs "<OB_NSS_REFRESH_AHEAD> <args>".
+test_refresh_nss_entries_loginctl() {
+    local d out
+    d=$(mktemp -d)
+    out=$(
+        source_script "ob-heartbeat"
+        REPORT_SESSIONS=false          # not tied to the report
+        MAX_SESSIONS=200
+        loginctl() {
+            [ "$1" = list-sessions ] || return 1
+            printf '%s\n' "c1 1000 alice seat0 tty2" "c2 1001 bob - pts/0" \
+                "c3 1000 alice - pts/1"
+        }
+        getent() { echo "${OB_NSS_REFRESH_AHEAD:-unset} $*" >> "$d/calls"; }
+        refresh_nss_entries || echo "rc=$?"
+        sort "$d/calls"
+    )
+    rm -rf "$d"
+    if [ "$out" = $'1 passwd -- alice\n1 passwd -- bob' ]; then
+        pass "refresh_nss_entries: each session user once, with OB_NSS_REFRESH_AHEAD=1"
+    else
+        fail "refresh_nss_entries: each session user once, with OB_NSS_REFRESH_AHEAD=1" "$out"
+    fi
+}
+
+test_refresh_nss_entries_who_fallback() {
+    local d out
+    d=$(mktemp -d)
+    out=$(
+        source_script "ob-heartbeat"
+        MAX_SESSIONS=200
+        loginctl() { return 1; }
+        who() { printf '%s\n' "carol pts/1 2026-06-14 23:00 (192.168.1.5)"; }
+        getent() { echo "${OB_NSS_REFRESH_AHEAD:-unset} $*" >> "$d/calls"; }
+        refresh_nss_entries
+        cat "$d/calls"
+    )
+    rm -rf "$d"
+    if [ "$out" = "1 passwd -- carol" ]; then
+        pass "refresh_nss_entries falls back to who"
+    else
+        fail "refresh_nss_entries falls back to who" "$out"
+    fi
+}
+
+test_refresh_nss_entries_bounded_and_safe() {
+    local d out
+    d=$(mktemp -d)
+    out=$(
+        source_script "ob-heartbeat"
+        MAX_SESSIONS=2
+        DEBUG=""
+        loginctl() {
+            printf '%s\n' "c1 1 -x - pts/0" "c2 2 u1 - pts/1" "c3 3 u2 - pts/2" "c4 4 u3 - pts/3"
+        }
+        # A user the module does not know: getent fails, the run does not.
+        getent() { echo "$*" >> "$d/calls"; return 2; }
+        refresh_nss_entries 2>/dev/null && echo "rc=0"
+        cat "$d/calls"
+    )
+    rm -rf "$d"
+    if [ "$out" = $'rc=0\npasswd -- u1\npasswd -- u2' ]; then
+        pass "refresh_nss_entries: capped, skips a name starting with '-', never fails"
+    else
+        fail "refresh_nss_entries: capped, skips a name starting with '-', never fails" "$out"
+    fi
+}
+
+test_main_refreshes_nss_entries() {
+    local out
+    out=$(
+        source_script "ob-heartbeat"
+        load_config() { :; }
+        lock_run() { :; }
+        read_token() { :; }
+        send_heartbeat() { echo sent; }
+        refresh_nss_entries() { echo refreshed; }
+        main
+    )
+    if [ "$out" = $'sent\nrefreshed' ]; then
+        pass "main refreshes the NSS entries after the heartbeat"
+    else
+        fail "main refreshes the NSS entries after the heartbeat" "$out"
+    fi
+}
+
+# ── #493: the unit may write the NSS cache it refreshes ──
+# Under ProtectSystem=strict, /var/cache is read-only unless listed: the
+# module's writes would fail and the refresh would change nothing.
+test_unit_can_write_nss_cache() {
+    local unit paths
+    unit="$SCRIPT_DIR/../systemd/ob-heartbeat.service"
+    paths=$(sed -n 's/^ReadWritePaths=//p' "$unit" | tr ' ' '\n')
+    if printf '%s\n' "$paths" | grep -qx -- '-/var/cache/nss_llng'; then
+        pass "ob-heartbeat.service may write /var/cache/nss_llng (optional path)"
+    else
+        fail "ob-heartbeat.service may write /var/cache/nss_llng (optional path)" "$paths"
+    fi
+}
+
 run_test test_syntax
 run_test test_version
 run_test test_help
@@ -525,6 +626,11 @@ run_test test_get_sessions_loginctl_skips_nonuser
 run_test test_get_sessions_who_fallback
 run_test test_get_sessions_cap
 run_test test_keep_bastion_id
+run_test test_refresh_nss_entries_loginctl
+run_test test_refresh_nss_entries_who_fallback
+run_test test_refresh_nss_entries_bounded_and_safe
+run_test test_main_refreshes_nss_entries
+run_test test_unit_can_write_nss_cache
 
 echo ""
 echo "=== Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed ==="

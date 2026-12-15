@@ -130,6 +130,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- NSS: a user could log in but stay unresolvable by uid for up to
+  `cache_ttl`. `ob-login-shell` refused them with `cannot resolve your
+  account`, and an outgoing `ssh` said `No user exists for uid`. A root
+  process that had started before `cache_ttl` was raised deleted the
+  per-uid cache entry while the per-name one stayed valid, and nothing put
+  it back. A root lookup by name now restores it, with the write time of
+  the per-name entry. The two entries of one portal answer carry the same
+  write time. A numeric value of `nss_openbastion.conf` outside its range,
+  such as `cache_ttl = 172800`, is now reported in syslog instead of being
+  silently ignored (#493).
+- `ob-heartbeat` keeps the users of the open sessions resolvable: after each
+  heartbeat it looks each of them up as root, with `OB_NSS_REFRESH_AHEAD=1`.
+  The NSS module then asks the portal again for a record past half of its
+  `cache_ttl`, so an idle session no longer loses its identity when its
+  cache entry expires. If the portal does not answer, the record is still
+  served. If the portal no longer knows the name, the record is dropped.
+  `ob-heartbeat.service` may now write `/var/cache/nss_llng`. These lookups
+  do not depend on `report_sessions` and are bounded by
+  `max_reported_sessions` (#493).
 - Documentation: `lemonldap-ng-store` and the default `Autoloader` come with
   LemonLDAP::NG 2.25, not 2.24, which only brings fixes over 2.23. The
   plugin READMEs, the installation guide and the quick start now say 2.25.0.
