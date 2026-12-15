@@ -24,6 +24,9 @@ LockPersonality=yes
 
 # The token lives under /var/lib/open-bastion (runtime state); /etc, including
 # openbastion.conf, stays fully read-only under ProtectSystem=strict.
-ReadWritePaths=/var/lib/open-bastion
+# /var/cache/nss_llng: the NSS module's file cache, which the run refreshes for
+# the users of the open sessions (#493). "-": a host without the NSS module has
+# no such directory, and that must not stop the heartbeat.
+ReadWritePaths=/var/lib/open-bastion -/var/cache/nss_llng
 
 PrivateNetwork=no

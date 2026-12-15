@@ -34,6 +34,26 @@ sessions sent in a single heartbeat is capped by ``max_reported_sessions``
 This script is typically run by a systemd timer (``ob-heartbeat.timer``)
 every 5 minutes.
 
+Keeping the session users resolvable
+------------------------------------
+
+After each successful heartbeat, ``ob-heartbeat`` looks up every user who
+has an open session (:manpage:`loginctl(1)`, otherwise :manpage:`who(1)`)
+with ``getent passwd``, and sets ``OB_NSS_REFRESH_AHEAD=1``. With that
+variable, ``libnss_openbastion`` asks the portal again for a cached record
+past half of its ``cache_ttl``, instead of serving it until it expires.
+
+Only root can refresh that cache, and ``getpwuid()`` is answered from it
+alone. Without these lookups, an idle session would lose its identity
+``cache_ttl`` after the last login or ``sudo``: ``ob-login-shell`` would
+refuse new connections and an outgoing ``ssh`` would say
+``No user exists for uid`` (#493).
+
+These lookups do not depend on ``report_sessions``. They are bounded by
+``max_reported_sessions``, and one that fails never fails the run. See
+:doc:`/offline-mode/index` for how to size ``cache_ttl``: at least
+``900``, so that a record cannot expire between two runs.
+
 Signed answers and key rotation
 -------------------------------
 
@@ -62,7 +82,8 @@ answer signed by an unknown key (no JWKS is ever fetched on an unknown
 ``response_signing = off`` or when the file does not exist yet.
 
 ``ob-heartbeat.service`` may only write under ``/var/lib/open-bastion``
-(``ProtectSystem=strict``, ``ReadWritePaths=/var/lib/open-bastion``), so
+and the NSS cache ``/var/cache/nss_llng`` (``ProtectSystem=strict``,
+``ReadWritePaths=/var/lib/open-bastion -/var/cache/nss_llng``), so
 only a ``sso_jwks_file`` there — the default,
 ``/var/lib/open-bastion/jwks/sso-jwks.json`` — can be rotated. One placed
 elsewhere (under ``/etc``, for instance) is still read, but a rotation

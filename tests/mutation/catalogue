@@ -887,6 +887,77 @@ why     || second round trip for a buffer the caller chose too small, and the
 why     || retry swallows the -2 -- the caller is sent UNAVAIL/EAGAIN again
 why     || instead of growing its buffer.
 
+id      || nss-heal-uid-leaf
+file    || nss/libnss_openbastion.c
+search  || file_cache_heal_uid(name, result->pw_uid);
+replace || (void)0;
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: a per-uid leaf gone while the per-name one is fresh leaves the
+why     || user logged in but unresolvable by uid (ob-login-shell refuses them,
+why     || ssh says "No user exists for uid") for up to cache_ttl.
+
+id      || nss-heal-keeps-write-time
+file    || nss/libnss_openbastion.c
+search  || file_cache_write_record_at(dirfd, want_uid, line, strlen(line));
+replace || { struct passwd hp; char hb[CACHE_LINE_MAX + 64]; time_t hc; if (file_cache_load_by_name(name, &hp, hb, sizeof(hb), &hc) == 0) file_cache_write_atomic_at(dirfd, want_uid, &hp, time(NULL)); }
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: a restored leaf stamped now would outlive the entry it was
+why     || copied from, and serve the user by uid after the name has expired.
+
+id      || nss-refresh-ahead-needs-env
+file    || nss/libnss_openbastion.c
+search  || if (!v || strcmp(v, "1") != 0) return 0;
+replace || (void)v;
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: refreshing on every root lookup puts a portal timeout in front
+why     || of every login and sudo during an outage.
+
+id      || nss-refresh-ahead-root-only
+file    || nss/libnss_openbastion.c
+search  || static int refresh_ahead_due(time_t created)\n{\n    if (geteuid() != CACHE_TRUSTED_UID) return 0;
+replace || static int refresh_ahead_due(time_t created)\n{\n    if (0) return 0;
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: only root holds the server token; an unprivileged process
+why     || would only time out against the portal.
+
+id      || nss-refresh-ahead-drops-unknown
+file    || nss/libnss_openbastion.c
+search  || file_cache_drop(name, cached_uid);
+replace || (void)cached_uid;
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: a name the portal no longer knows must not keep being served
+why     || from disk by the refresher.
+
+id      || nss-ignored-value-reported
+file    || nss/libnss_openbastion.c
+search  || warn_ignored_value(key, value, "seconds, 0 to 86400");
+replace || (void)0;
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: cache_ttl = 172800 ran on the 300 s default without a word.
+
+id      || heartbeat-nss-refresh-ahead
+file    || scripts/ob-heartbeat
+search  || if ! OB_NSS_REFRESH_AHEAD=1 getent passwd -- "$u" >/dev/null 2>&1; then
+replace || if ! getent passwd -- "$u" >/dev/null 2>&1; then
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: without the variable a valid record is served as is, and an
+why     || idle session still loses its identity when it expires.
+
+id      || heartbeat-nss-refresh-called
+file    || scripts/ob-heartbeat
+search  ||     send_heartbeat\n    refresh_nss_entries\n}
+replace ||     send_heartbeat\n}
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: the heartbeat is the only root lookup an idle session gets.
+
+id      || heartbeat-unit-writes-nss-cache
+file    || systemd/ob-heartbeat.service
+search  || ReadWritePaths=/var/lib/open-bastion -/var/cache/nss_llng
+replace || ReadWritePaths=/var/lib/open-bastion
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: under ProtectSystem=strict the refresh could not write the
+why     || cache it refreshes.
+
 id      || setup-renders-force-shell
 file    || scripts/ob-bastion-setup
 search  || \n        ob_nss_force_shell_block\n    fi

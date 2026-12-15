@@ -449,6 +449,43 @@ send_heartbeat() {
     fi
 }
 
+# Keep the NSS entries of the users of the open sessions fresh (#493).
+#
+# getpwuid() is answered from libnss_openbastion's cache only (the portal is not
+# asked about a uid), and only root can refresh that cache: the portal needs the
+# root-only server token. A session's own processes therefore lose their
+# identity cache_ttl after the last root lookup -- ob-login-shell refuses the
+# user, an outgoing ssh says "No user exists for uid" -- until a login or a sudo
+# comes by. This run is root, every five minutes: it looks each of them up, and
+# OB_NSS_REFRESH_AHEAD=1 makes the module ask the portal again once a record is
+# past half its life, instead of serving it as long as it is valid.
+#
+# Not tied to report_sessions: that one decides what the portal is told, this
+# keeps the host working. Bounded like the report. Never fails the run.
+refresh_nss_entries() {
+    command -v getent >/dev/null 2>&1 || return 0
+    local users="" u count=0
+    if command -v loginctl >/dev/null 2>&1 &&
+        users=$(loginctl list-sessions --no-legend 2>/dev/null); then
+        # SESSION UID USER ...
+        users=$(printf '%s\n' "$users" | awk '{print $3}')
+    else
+        users=$(who 2>/dev/null | awk '{print $1}') || users=""
+    fi
+    while IFS= read -r u; do
+        case "$u" in "" | -*) continue ;; esac
+        if [ "$count" -ge "$MAX_SESSIONS" ]; then
+            log_warn "NSS entries refreshed for the first $MAX_SESSIONS session users only"
+            break
+        fi
+        if ! OB_NSS_REFRESH_AHEAD=1 getent passwd -- "$u" >/dev/null 2>&1; then
+            log_debug "No passwd entry for session user $u"
+        fi
+        count=$((count + 1))
+    done < <(printf '%s\n' "$users" | sort -u)
+    return 0
+}
+
 # A backend's Ansible play reads a bastion's id from the file ob-bastion-id
 # keeps, without sudo (#377): under maximum security it could not become
 # root on the bastion to ask the portal. Fill it on a bastion that has none:
@@ -622,6 +659,7 @@ main() {
     lock_run
     read_token
     send_heartbeat
+    refresh_nss_entries
 }
 
 main "$@"

@@ -404,15 +404,15 @@ static void test_serving_paths(void)
         .pw_uid = 20002, .pw_gid = 100, .pw_gecos = (char *)"",
         .pw_dir = (char *)"/home/alice", .pw_shell = (char *)"/bin/bash",
     };
-    file_cache_save(&old);
-    file_cache_save_by_name(&old);
+    file_cache_save_at(&old, time(NULL));
+    file_cache_save_by_name_at(&old, time(NULL));
     g_config.force_shell = strdup(LAUNCHER);
     /* The portal is gone: only the disk can answer. */
     check_str("getpwnam from the file cache",
               by_name("alice", &pw, buf, sizeof(buf)) == NSS_STATUS_SUCCESS
               ? pw.pw_shell : "(lookup failed)", LAUNCHER);
     cache_reset();
-    file_cache_save(&old);
+    file_cache_save_at(&old, time(NULL));
     check_str("getpwuid from the file cache",
               by_uid(20002, &pw, buf, sizeof(buf)) == NSS_STATUS_SUCCESS
               ? pw.pw_shell : "(lookup failed)", LAUNCHER);
@@ -428,8 +428,8 @@ static void test_serving_paths(void)
                        + strlen("/home/alice") + strlen(LAUNCHER) + 5;
     char *tight_disk = malloc(disk_need - 1);
     cache_reset();
-    file_cache_save(&old);
-    file_cache_save_by_name(&old);
+    file_cache_save_at(&old, time(NULL));
+    file_cache_save_by_name_at(&old, time(NULL));
     int derr = 0;
     check_int("getpwnam from the file cache, one byte short",
               _nss_openbastion_getpwnam_r("alice", &pw, tight_disk, disk_need - 1, &derr),

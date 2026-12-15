@@ -141,18 +141,46 @@ can never reach the portal and reads the file cache alone. Root
 processes refill it as a side effect of their own lookups — ``sshd`` at
 each login, ``sudo``, ``cron``, ``systemd --user`` session setup.
 
-Hence a nuisance that appears with the portal perfectly healthy: in a
-session left idle longer than ``cache_ttl``, once no root-side lookup
-has refreshed the entry, ``ls -l`` shows numeric uids, ``whoami`` and
-``id`` fail, and an outgoing ``ssh`` or ``scp`` refuses to start with
-``You don't exist, go away!``. Anything a root process does — a new SSH
-session, an ``su``, a ``sudo``, a cron job for that user — repairs it at
-once; authentication and authorization are unaffected. Raise
-``cache_ttl`` so an idle session outlives it, or keep a root-side lookup
-ticking. Keeping ``nscd`` installed does not help: its entries expire
-the same way and it repopulates through this same module. Removing the
-root-only constraint would take a privileged refresher, which does not
-exist yet.
+A session's own processes can only read it, and ``getpwuid()`` is
+answered from the cache alone: the portal is never asked about a uid. In
+a session left idle longer than ``cache_ttl`` with no root-side lookup
+in between, ``ls -l`` would show numeric uids, ``whoami`` and ``id``
+would fail, ``ob-login-shell`` would refuse a new connection with
+``cannot resolve your account``, and an outgoing ``ssh`` would refuse to
+start with ``No user exists for uid``.
+
+:doc:`ob-heartbeat(8) </references/man/ob-heartbeat>` is the privileged
+refresher that prevents it. Every five minutes, as root, it looks up each
+user who has an open session, with ``OB_NSS_REFRESH_AHEAD=1``: the
+module then asks the portal again for a record past half of its
+``cache_ttl``, and rewrites it, instead of serving it until it expires.
+If the portal does not answer, the record is served for the rest of its
+life. If the portal no longer knows the name, the record is dropped.
+That variable is honoured for root only, and never in a set-user-ID
+program such as ``sudo``. Logins and ``sudo`` do not refresh ahead:
+during a portal outage they would wait for its timeout first.
+
+With ``cache_ttl = 300``, the heartbeat's period, a record can still
+expire between two runs. Give it at least ``900`` so that an idle session
+never loses its identity. The heartbeat only runs on an enrolled host
+where ``ob-heartbeat.timer`` is armed.
+
+A root lookup by name also puts back the per-uid entry of a user when it
+is missing while the per-name one is still valid (#493). Both entries
+are written together, but a root process can delete one alone: one that
+started before ``cache_ttl`` was raised keeps the old value, finds the
+per-uid entry expired by that value, and deletes it. The per-uid entry
+is restored with the write time of the per-name one, so it never
+outlives it.
+
+The module reads ``nss_openbastion.conf`` once per process. After a
+change of ``cache_ttl``, restart the long-running root daemons that
+resolve users, such as ``auditd``, the Wazuh agent, ``systemd-logind``
+or ``nscd``: ``grep -l libnss_openbastion /proc/[0-9]*/maps`` lists the
+processes that loaded the module. A value outside its range is ignored,
+with a warning in syslog: ``cache_ttl`` takes 0 to 86400 seconds.
+Keeping ``nscd`` installed does not help: its entries expire the same
+way, and it fills them through this same module.
 
 Lookups for unknown names
 ~~~~~~~~~~~~~~~~~~~~~~~~~

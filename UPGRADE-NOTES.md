@@ -25,6 +25,19 @@ on each bastion and standalone host: its `sshd` PAM stack must end with
 (a hand-written `session optional pam_openbastion.so` ignores the refusal
 of an undeclared key). Backends already have `session required`.
 
+**NSS cache (#493).** `ob-heartbeat` now refreshes the passwd entries of
+the users of the open sessions, so an idle session keeps resolving its own
+uid. With the default `cache_ttl = 300`, a record can still expire between
+two heartbeats: set at least 900 in `/etc/open-bastion/nss_openbastion.conf`.
+The module reads that file once per process, so after changing it, restart
+the long-running root daemons that loaded the module (`auditd`, the Wazuh
+agent, `systemd-logind`, `nscd`...):
+
+```sh
+for p in $(grep -l libnss_openbastion /proc/[0-9]*/maps 2>/dev/null | cut -d/ -f3); do
+  ps -o pid,user,lstart,cmd --no-headers -p "$p"; done
+```
+
 **The portal.** Upgrade every LemonLDAP::NG portal node together when deploying
 the `pam-access` plugin from this release. The bastion voucher record id now
 length-prefixes the user, so a node does not see the vouchers of another
