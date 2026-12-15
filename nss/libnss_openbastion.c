@@ -60,6 +60,14 @@
 
 /* Cache settings */
 #define CACHE_TTL 300           /* 5 minutes */
+
+/* pw_passwd of every entry this module hands out: the account has no
+ * password here (SSO through PAM), and shadow is not ours. Every struct passwd
+ * is built with this literal, and the cache-hit paths copy the literal rather
+ * than the cached field, so no password-named data ever reaches the cache
+ * writer. */
+#define NSS_PASSWD_PLACEHOLDER "x"
+
 #define CACHE_MAX_ENTRIES 1000
 
 /*
@@ -1602,7 +1610,7 @@ static int file_cache_parse_into(char *line, int dirfd, const char *leaf,
     if (safe_strcpy(&p, &remaining, username_str) != 0) return NSS_BUFFER_TOO_SMALL;
 
     pw->pw_passwd = p;
-    if (safe_strcpy(&p, &remaining, "x") != 0) return NSS_BUFFER_TOO_SMALL;
+    if (safe_strcpy(&p, &remaining, NSS_PASSWD_PLACEHOLDER) != 0) return NSS_BUFFER_TOO_SMALL;
 
     pw->pw_uid = file_uid;
     pw->pw_gid = file_gid;
@@ -2556,7 +2564,7 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
      * failure, so it must not be reported as one -- that would cost a token
      * reload and a second portal round trip for a buffer the caller chose.
      */
-    size_t needed = strlen(username) + strlen("x") + strlen(gecos_safe)
+    size_t needed = strlen(username) + strlen(NSS_PASSWD_PLACEHOLDER) + strlen(gecos_safe)
                     + strlen(home_buf) + strlen(shell) + 5;
     if (buflen < needed) {
         json_object_put(json);
@@ -2572,7 +2580,7 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
 
     /* Password (disabled) */
     pw->pw_passwd = p;
-    if (safe_strcpy(&p, &remaining, "x") != 0) {
+    if (safe_strcpy(&p, &remaining, NSS_PASSWD_PLACEHOLDER) != 0) {
         json_object_put(json);
         return NSS_BUFFER_TOO_SMALL;
     }
@@ -2707,7 +2715,7 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
 
         /* Copy from cache with safe bounds checking */
         const char *shell = login_shell(cached->pw.pw_shell);
-        size_t needed = strlen(cached->pw.pw_name) + strlen(cached->pw.pw_passwd) +
+        size_t needed = strlen(cached->pw.pw_name) + strlen(NSS_PASSWD_PLACEHOLDER) +
                        strlen(cached->pw.pw_gecos) + strlen(cached->pw.pw_dir) +
                        strlen(shell) + 5;  /* one NUL per field */
 
@@ -2725,7 +2733,7 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
         if (safe_strcpy(&p, &remaining, cached->pw.pw_name) != 0) goto cache_overflow;
 
         result->pw_passwd = p;
-        if (safe_strcpy(&p, &remaining, cached->pw.pw_passwd) != 0) goto cache_overflow;
+        if (safe_strcpy(&p, &remaining, NSS_PASSWD_PLACEHOLDER) != 0) goto cache_overflow;
 
         result->pw_uid = cached->pw.pw_uid;
         result->pw_gid = cached->pw.pw_gid;
@@ -2915,7 +2923,7 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwuid_r(uid_t uid,
     if (cached && cached->valid) {
         /* Copy from cache with safe bounds checking */
         const char *shell = login_shell(cached->pw.pw_shell);
-        size_t needed = strlen(cached->pw.pw_name) + strlen(cached->pw.pw_passwd) +
+        size_t needed = strlen(cached->pw.pw_name) + strlen(NSS_PASSWD_PLACEHOLDER) +
                        strlen(cached->pw.pw_gecos) + strlen(cached->pw.pw_dir) +
                        strlen(shell) + 5;  /* one NUL per field */
 
@@ -2933,7 +2941,7 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwuid_r(uid_t uid,
         if (safe_strcpy(&p, &remaining, cached->pw.pw_name) != 0) goto uid_cache_overflow;
 
         result->pw_passwd = p;
-        if (safe_strcpy(&p, &remaining, cached->pw.pw_passwd) != 0) goto uid_cache_overflow;
+        if (safe_strcpy(&p, &remaining, NSS_PASSWD_PLACEHOLDER) != 0) goto uid_cache_overflow;
 
         result->pw_uid = cached->pw.pw_uid;
         result->pw_gid = cached->pw.pw_gid;
