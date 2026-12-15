@@ -96,6 +96,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- NSS: the default `cache_ttl` of `nss_openbastion.conf` is 900 seconds
+  instead of 300, in the module and in what the setup writes. `ob-heartbeat`
+  refreshes the entries of the session users every five minutes, once past
+  half their TTL; at 300, a record could still expire between two runs and
+  leave an idle session unresolvable. A rerun of the setup keeps a valid
+  value the administrator chose, raises the 300 every previous setup wrote,
+  and replaces a value outside 0 to 86400 with a warning (#493).
+
 - ssh-ca, pam-access: the `serial` field of the `/ssh/sign` and
   `/pam/bastion-cert` responses is a decimal string with both signers. It was
   a JSON number with the local signer, and local serials (about 1.8e18)

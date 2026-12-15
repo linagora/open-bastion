@@ -958,6 +958,28 @@ suite   || tests/test_ob_heartbeat.sh
 why     || #493: under ProtectSystem=strict the refresh could not write the
 why     || cache it refreshes.
 
+id      || setup-nss-cache-ttl-default
+file    || scripts/ob-bastion-setup
+search  || NSS_CACHE_TTL_DEFAULT=900
+replace || NSS_CACHE_TTL_DEFAULT=300
+suite   || tests/test_ob_bastion_setup.sh
+why     || #493: at 300, the heartbeat's period, an idle session can still lose
+why     || its identity between two refreshes.
+
+id      || setup-nss-cache-ttl-raises-300
+file    || scripts/ob-bastion-setup
+search  || if [ -z "$v" ] || [ "$v" = 300 ]; then
+replace || if [ -z "$v" ]; then
+suite   || tests/test_ob_bastion_setup.sh
+why     || #493: a rerun on a host set up before keeps the old 300 otherwise.
+
+id      || setup-nss-cache-ttl-range
+file    || scripts/ob-bastion-setup
+search  || elif [[ "$v" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$v))" -le 86400 ]; then
+replace || elif [[ "$v" =~ ^[0-9]+$ ]]; then
+suite   || tests/test_ob_bastion_setup.sh
+why     || #493: a value the module ignores silently ran on its default.
+
 id      || setup-renders-force-shell
 file    || scripts/ob-bastion-setup
 search  || \n        ob_nss_force_shell_block\n    fi

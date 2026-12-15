@@ -59,7 +59,10 @@
 #endif
 
 /* Cache settings */
-#define CACHE_TTL 300           /* 5 minutes */
+/* 15 minutes: ob-heartbeat refreshes the entries of the session users every 5
+ * minutes once past half their TTL, so a record cannot expire between two
+ * runs (#493). */
+#define CACHE_TTL 900
 
 /* pw_passwd of every entry this module hands out: the account has no
  * password here (SSO through PAM), and shadow is not ours. Every struct passwd
