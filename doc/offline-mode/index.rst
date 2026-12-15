@@ -93,7 +93,7 @@ The NSS cache
 
 ``libnss_openbastion`` answers lookups from the file cache under
 ``/var/cache/nss_llng``, whose lifetime is ``cache_ttl`` in
-``/etc/open-bastion/nss_openbastion.conf`` (default 300 seconds). The
+``/etc/open-bastion/nss_openbastion.conf`` (default 900 seconds). The
 module never serves stale data: an entry older than ``cache_ttl`` is
 deleted the moment it is read rather than returned, and a transient
 portal failure is answered with ``NSS_STATUS_UNAVAIL``, never from the
@@ -109,9 +109,13 @@ returns nothing and ``sshd`` can no longer map the account.
    * - ``cache_ttl``
      - Outage buffer
      - Deprovisioning lag
-   * - ``300`` (default)
+   * - ``300``
      - about 5 minutes
-     - A removed user stops resolving within about 5 minutes.
+     - A removed user stops resolving within about 5 minutes. Too short
+       for the heartbeat's refresh: an idle session can lose its identity.
+   * - ``900`` (default)
+     - about 15 minutes
+     - Up to 15 minutes.
    * - ``3600``
      - about 1 hour
      - Up to 1 hour.
@@ -160,9 +164,11 @@ That variable is honoured for root only, and never in a set-user-ID
 program such as ``sudo``. Logins and ``sudo`` do not refresh ahead:
 during a portal outage they would wait for its timeout first.
 
-With ``cache_ttl = 300``, the heartbeat's period, a record can still
-expire between two runs. Give it at least ``900`` so that an idle session
-never loses its identity. The heartbeat only runs on an enrolled host
+Below ``900``, the default, a record can expire between two runs: at
+``300``, the heartbeat's own period, an idle session still loses its
+identity now and then. The setup writes ``900`` and keeps a value an
+administrator chose on a rerun, except ``300``, which every setup wrote
+before and which it raises. The heartbeat only runs on an enrolled host
 where ``ob-heartbeat.timer`` is armed.
 
 A root lookup by name also puts back the per-uid entry of a user when it

@@ -265,7 +265,7 @@ NSS configuration
    portal_url = https://auth.example.com
    server_token_file = /var/lib/open-bastion/token
    timeout = 5
-   cache_ttl = 300
+   cache_ttl = 900
    min_uid = 10000
    max_uid = 60000
    default_gid = 100

@@ -2050,6 +2050,27 @@ load_login_shell_lib() {
     . "$lib"
 }
 
+# cache_ttl of nss_openbastion.conf (#493). ob-heartbeat refreshes the entries
+# of the session users every five minutes, past half their TTL: 900 is the
+# smallest value at which a record cannot expire between two runs. A rerun
+# keeps a valid value the administrator chose, except 300, which every setup
+# wrote before 900 became the default, and which is raised. A value the module
+# would ignore (outside 0 to 86400) is replaced, with a warning: on stderr,
+# since stdout is the file.
+NSS_CACHE_TTL_DEFAULT=900
+nss_cache_ttl() {
+    local v
+    v=$(conf_value "$NSS_OB_CONF" cache_ttl)
+    if [ -z "$v" ] || [ "$v" = 300 ]; then
+        echo "$NSS_CACHE_TTL_DEFAULT"
+    elif [[ "$v" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$v))" -le 86400 ]; then
+        echo "$((10#$v))"
+    else
+        warn "cache_ttl = $v in $NSS_OB_CONF is not 0 to 86400 seconds; writing $NSS_CACHE_TTL_DEFAULT"
+        echo "$NSS_CACHE_TTL_DEFAULT"
+    fi
+}
+
 # Render nss_openbastion.conf from the current globals.
 render_nss_conf() {
     # A heredoc, not printf: tests/test_ob_config_keys.sh reads this script's
@@ -2095,9 +2116,9 @@ EOF
     fi
     cat <<EOF
 
-# Cache settings
+# Cache settings (cache_ttl: seconds, 0 to 86400; see nss_cache_ttl)
 cache_enabled = true
-cache_ttl = 300
+cache_ttl = $(nss_cache_ttl)
 
 # UID/GID range for dynamic users
 min_uid = 10000

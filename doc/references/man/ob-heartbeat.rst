@@ -52,7 +52,7 @@ refuse new connections and an outgoing ``ssh`` would say
 These lookups do not depend on ``report_sessions``. They are bounded by
 ``max_reported_sessions``, and one that fails never fails the run. See
 :doc:`/offline-mode/index` for how to size ``cache_ttl``: at least
-``900``, so that a record cannot expire between two runs.
+``900``, the default, so that a record cannot expire between two runs.
 
 Signed answers and key rotation
 -------------------------------

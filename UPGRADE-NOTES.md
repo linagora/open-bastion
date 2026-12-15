@@ -27,8 +27,11 @@ of an undeclared key). Backends already have `session required`.
 
 **NSS cache (#493).** `ob-heartbeat` now refreshes the passwd entries of
 the users of the open sessions, so an idle session keeps resolving its own
-uid. With the default `cache_ttl = 300`, a record can still expire between
-two heartbeats: set at least 900 in `/etc/open-bastion/nss_openbastion.conf`.
+uid, and the default `cache_ttl` of `nss_openbastion.conf` goes from 300 to
+900 seconds: below 900, a record can still expire between two heartbeats.
+Re-running the setup (or replaying the Ansible role) writes 900 where the file
+says 300, the value every previous setup wrote, and keeps any other valid
+value. Without a rerun, edit `/etc/open-bastion/nss_openbastion.conf` by hand.
 The module reads that file once per process, so after changing it, restart
 the long-running root daemons that loaded the module (`auditd`, the Wazuh
 agent, `systemd-logind`, `nscd`...):
