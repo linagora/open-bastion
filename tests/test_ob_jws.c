@@ -9,6 +9,7 @@
  * License: AGPL-3.0
  */
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,25 @@ static int tests_passed;
         printf("  FAIL %s\n", (msg)); \
     } \
 } while (0)
+
+/*
+ * Append to a fixed buffer, aborting on truncation: summing snprintf()'s
+ * return values unchecked would turn one truncated write into an unsigned
+ * wrap of the remaining size, and the next write into an overflow.
+ */
+static void __attribute__((format(printf, 4, 5)))
+buf_append(char *buf, size_t cap, size_t *off, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf + *off, cap - *off, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap - *off) {
+        fprintf(stderr, "test buffer of %zu bytes too small\n", cap);
+        abort();
+    }
+    *off += (size_t)n;
+}
 
 #define ISSUER   "https://auth.example.com"
 #define CLIENT   "bastion-prod"
@@ -149,13 +169,16 @@ static char *build_jwks(void)
         strdup("{\"kty\":\"EC\",\"kid\":\"k1\",\"crv\":\"secp256k1\",\"x\":\"AA\",\"y\":\"AA\"}"),
     };
     size_t n = sizeof(j) / sizeof(j[0]);
-    char *out = malloc(64 * 1024);
-    size_t o = (size_t)snprintf(out, 64 * 1024, "{\"keys\":[");
+    const size_t cap = 64 * 1024;
+    char *out = malloc(cap);
+    size_t o = 0;
+    if (!out) abort();
+    buf_append(out, cap, &o, "{\"keys\":[");
     for (size_t i = 0; i < n; i++) {
-        o += (size_t)snprintf(out + o, 64 * 1024 - o, "%s%s", i ? "," : "", j[i]);
+        buf_append(out, cap, &o, "%s%s", i ? "," : "", j[i]);
         free(j[i]);
     }
-    snprintf(out + o, 64 * 1024 - o, "]}");
+    buf_append(out, cap, &o, "]}");
     EVP_PKEY_free(k1024);
     return out;
 }
@@ -219,11 +242,13 @@ static void test_keyset_private(void)
     enum { MANY = 70 };  /* more than OB_JWS_MAX_KEYS (64) in src/ob_jws.c */
     size_t cap = (size_t)(MANY + 2) * 1024;
     char *doc = malloc(cap), *pub = tj_jwk(k_ed, "ed", NULL);
-    size_t o = (size_t)snprintf(doc, cap, "{\"keys\":[");
+    size_t o = 0;
+    if (!doc) abort();
+    buf_append(doc, cap, &o, "{\"keys\":[");
     for (int i = 0; i < MANY; i++) {
-        o += (size_t)snprintf(doc + o, cap - o, "%s,", pub);
+        buf_append(doc, cap, &o, "%s,", pub);
     }
-    snprintf(doc + o, cap - o, "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"late\",\"x\":\"AA\",\"d\":\"AA\"}]}");
+    buf_append(doc, cap, &o, "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"late\",\"x\":\"AA\",\"d\":\"AA\"}]}");
     ob_jws_keyset_t *ks = ob_jws_keyset_parse(doc, strlen(doc), err, sizeof(err));
     CHECK(ks == NULL, "a private key after the first OB_JWS_MAX_KEYS keys is still refused");
     ob_jws_keyset_free(ks);
