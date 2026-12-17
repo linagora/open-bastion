@@ -37,11 +37,15 @@ every 5 minutes.
 Keeping the session users resolvable
 ------------------------------------
 
-After each successful heartbeat, ``ob-heartbeat`` looks up every user who
+After each heartbeat, ``ob-heartbeat`` looks up every user who
 has an open session (:manpage:`loginctl(1)`, otherwise :manpage:`who(1)`)
-with ``getent passwd``, and sets ``OB_NSS_REFRESH_AHEAD=1``. With that
-variable, ``libnss_openbastion`` asks the portal again for a cached record
-past half of its ``cache_ttl``, instead of serving it until it expires.
+with ``getent passwd``. After a successful heartbeat it sets
+``OB_NSS_REFRESH_AHEAD=1``: ``libnss_openbastion`` then asks the portal again
+for a cached record past half of its ``cache_ttl``, instead of serving it until
+it expires. After a failed one the lookups still run, with the variable set to
+``0``: the records still valid on disk are served, and a missing per-uid entry
+is put back from them, without asking the portal. A record that has expired
+still makes the module ask it. The exit status is the heartbeat's.
 
 Only root can refresh that cache, and ``getpwuid()`` is answered from it
 alone. Without these lookups, an idle session would lose its identity
@@ -49,8 +53,11 @@ alone. Without these lookups, an idle session would lose its identity
 refuse new connections and an outgoing ``ssh`` would say
 ``No user exists for uid`` (#493).
 
-These lookups do not depend on ``report_sessions``. They are bounded by
-``max_reported_sessions``, and one that fails never fails the run. See
+These lookups do not depend on ``report_sessions`` and cover every session
+user: ``max_reported_sessions`` only bounds the report. They stop after 60
+seconds (``OB_HEARTBEAT_NSS_BUDGET``), with a warning that counts the users not
+looked up. The order is random, so that a run cut short does not always leave
+out the same users. A lookup that fails never fails the run. See
 :doc:`/offline-mode/index` for how to size ``cache_ttl``: at least
 ``900``, the default, so that a record cannot expire between two runs.
 

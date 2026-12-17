@@ -22,6 +22,9 @@ TIMEOUT=10
 # How long a run waits for another one to finish, in seconds (see lock_run).
 LOCK_WAIT="${OB_HEARTBEAT_LOCK_WAIT:-60}"
 [[ "$LOCK_WAIT" =~ ^[0-9]+$ ]] || LOCK_WAIT=60
+# How long the NSS lookups of a run may last, in seconds (see refresh_nss_entries).
+NSS_REFRESH_BUDGET="${OB_HEARTBEAT_NSS_BUDGET:-60}"
+[[ "$NSS_REFRESH_BUDGET" =~ ^[0-9]{1,6}$ ]] || NSS_REFRESH_BUDGET=60
 
 log_info() {
     logger -t "$PROG_NAME" -p auth.info "$*"
@@ -456,15 +459,26 @@ send_heartbeat() {
 # root-only server token. A session's own processes therefore lose their
 # identity cache_ttl after the last root lookup -- ob-login-shell refuses the
 # user, an outgoing ssh says "No user exists for uid" -- until a login or a sudo
-# comes by. This run is root, every five minutes: it looks each of them up, and
-# OB_NSS_REFRESH_AHEAD=1 makes the module ask the portal again once a record is
-# past half its life, instead of serving it as long as it is valid.
+# comes by. This run is root, every five minutes: it looks each of them up.
+# With $1 = 1 (the heartbeat did not fail), OB_NSS_REFRESH_AHEAD=1 makes the
+# module ask the portal again once a record is past half its life, instead of
+# serving it as long as it is valid. With $1 = 0 (the heartbeat failed, the portal is
+# probably down) the variable is 0: a valid record is served from disk, and a
+# missing per-uid entry is still put back, without waiting for the portal.
 #
 # Not tied to report_sessions: that one decides what the portal is told, this
-# keeps the host working. Bounded like the report. Never fails the run.
+# keeps the host working. Every session user is looked up, whatever
+# max_reported_sessions says (that one bounds the report only). A lookup can
+# wait for the NSS timeout if the portal stops answering (an expired record
+# asks it), and the run must not delay the next heartbeat for long: the lookups
+# stop after NSS_REFRESH_BUDGET seconds, checked between two lookups, so a run
+# may exceed it by one. The order is random, so that a run cut short does not
+# always leave out the same users; it is not a promise that everyone is
+# refreshed in time. Never fails the run.
 refresh_nss_entries() {
+    local ahead="${1:-1}"
     command -v getent >/dev/null 2>&1 || return 0
-    local users="" u count=0
+    local users="" u start=$SECONDS left=0 stopped=0
     if command -v loginctl >/dev/null 2>&1 &&
         users=$(loginctl list-sessions --no-legend 2>/dev/null); then
         # SESSION UID USER ...
@@ -474,15 +488,19 @@ refresh_nss_entries() {
     fi
     while IFS= read -r u; do
         case "$u" in "" | -*) continue ;; esac
-        if [ "$count" -ge "$MAX_SESSIONS" ]; then
-            log_warn "NSS entries refreshed for the first $MAX_SESSIONS session users only"
-            break
+        if [ "$stopped" = 1 ] ||
+            [ $((SECONDS - start)) -ge "$NSS_REFRESH_BUDGET" ]; then
+            stopped=1
+            left=$((left + 1))
+            continue
         fi
-        if ! OB_NSS_REFRESH_AHEAD=1 getent passwd -- "$u" >/dev/null 2>&1; then
+        if ! OB_NSS_REFRESH_AHEAD="$ahead" getent passwd -- "$u" >/dev/null 2>&1; then
             log_debug "No passwd entry for session user $u"
         fi
-        count=$((count + 1))
-    done < <(printf '%s\n' "$users" | sort -u)
+    done < <(printf '%s\n' "$users" | sort -u | shuf)
+    if [ "$stopped" = 1 ]; then
+        log_warn "NSS lookups stopped after ${NSS_REFRESH_BUDGET}s; $left session users not looked up"
+    fi
     return 0
 }
 
@@ -657,9 +675,20 @@ main() {
     parse_args "$@"
     load_config
     lock_run
-    read_token
-    send_heartbeat
-    refresh_nss_entries
+    # The heartbeat exits on any failure, and the NSS lookups must run anyway
+    # (they repair the local cache, which an outage does not excuse). Keep its
+    # status without losing errexit inside it: `( ... ) || rc=$?` would turn it
+    # off there. The subshell's own EXIT trap still removes its temp file.
+    local rc=0 ahead=1
+    set +e
+    ( set -e; read_token; send_heartbeat )
+    rc=$?
+    set -e
+    [ "$rc" -eq 0 ] || ahead=0
+    # The lookups touch neither the token nor the JWKS: let another run in.
+    exec 9<&-
+    refresh_nss_entries "$ahead"
+    exit "$rc"
 }
 
 main "$@"

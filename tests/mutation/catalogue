@@ -937,7 +937,7 @@ why     || #493: cache_ttl = 172800 ran on the 300 s default without a word.
 
 id      || heartbeat-nss-refresh-ahead
 file    || scripts/ob-heartbeat
-search  || if ! OB_NSS_REFRESH_AHEAD=1 getent passwd -- "$u" >/dev/null 2>&1; then
+search  || if ! OB_NSS_REFRESH_AHEAD="$ahead" getent passwd -- "$u" >/dev/null 2>&1; then
 replace || if ! getent passwd -- "$u" >/dev/null 2>&1; then
 suite   || tests/test_ob_heartbeat.sh
 why     || #493: without the variable a valid record is served as is, and an
@@ -945,10 +945,41 @@ why     || idle session still loses its identity when it expires.
 
 id      || heartbeat-nss-refresh-called
 file    || scripts/ob-heartbeat
-search  ||     send_heartbeat\n    refresh_nss_entries\n}
-replace ||     send_heartbeat\n}
+search  ||     refresh_nss_entries "$ahead"\n    exit "$rc"
+replace ||     exit "$rc"
 suite   || tests/test_ob_heartbeat.sh
 why     || #493: the heartbeat is the only root lookup an idle session gets.
+
+id      || heartbeat-nss-refresh-on-outage
+file    || scripts/ob-heartbeat
+search  || [ "$rc" -eq 0 ] || ahead=0
+replace || [ "$rc" -eq 0 ] || exit "$rc"
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: a portal outage is when the local repair is most needed; the
+why     || lookups must not depend on the heartbeat having succeeded.
+
+id      || heartbeat-lock-released-before-lookups
+file    || scripts/ob-heartbeat
+search  || exec 9<&-
+replace || :
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: the lookups touch neither the token nor the JWKS; holding the
+why     || lock through them makes a manual run give up after LOCK_WAIT.
+
+id      || heartbeat-nss-refresh-order
+file    || scripts/ob-heartbeat
+search  || | sort -u | shuf)
+replace || | sort -u)
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: sorted order makes the same users use up the budget each run.
+
+id      || heartbeat-nss-refresh-budget
+file    || scripts/ob-heartbeat
+search  || [ $((SECONDS - start)) -ge "$NSS_REFRESH_BUDGET" ]; then
+replace || false; then
+suite   || tests/test_ob_heartbeat.sh
+why     || #493: lookups that wait for a silent portal must not delay the next
+why     || heartbeat for long.
 
 id      || heartbeat-unit-writes-nss-cache
 file    || systemd/ob-heartbeat.service

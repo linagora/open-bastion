@@ -155,11 +155,14 @@ start with ``No user exists for uid``.
 
 :doc:`ob-heartbeat(8) </references/man/ob-heartbeat>` is the privileged
 refresher that prevents it. Every five minutes, as root, it looks up each
-user who has an open session, with ``OB_NSS_REFRESH_AHEAD=1``: the
-module then asks the portal again for a record past half of its
-``cache_ttl``, and rewrites it, instead of serving it until it expires.
-If the portal does not answer, the record is served for the rest of its
+user who has an open session. After a successful heartbeat it sets
+``OB_NSS_REFRESH_AHEAD=1``: the module then asks the portal again for a
+record past half of its ``cache_ttl``, and rewrites it, instead of serving
+it until it expires. If the portal does not answer, the record is served for the rest of its
 life. If the portal no longer knows the name, the record is dropped.
+After a failed heartbeat the lookups still run, without that variable: the
+records still valid on disk are served, and a missing per-uid entry is put
+back from them, without asking the portal.
 That variable is honoured for root only, and never in a set-user-ID
 program such as ``sudo``. Logins and ``sudo`` do not refresh ahead:
 during a portal outage they would wait for its timeout first.

@@ -155,8 +155,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cache entry expires. If the portal does not answer, the record is still
   served. If the portal no longer knows the name, the record is dropped.
   `ob-heartbeat.service` may now write `/var/cache/nss_llng`. These lookups
-  do not depend on `report_sessions` and are bounded by
-  `max_reported_sessions` (#493).
+  do not depend on `report_sessions` and cover every session user
+  (`max_reported_sessions` only bounds the report). They stop after 60
+  seconds (`OB_HEARTBEAT_NSS_BUDGET`), in random order, with a warning that
+  counts the users not looked up. They also run after a failed heartbeat,
+  without `OB_NSS_REFRESH_AHEAD`; the exit status stays the heartbeat's
+  (#493).
 - Documentation: `lemonldap-ng-store` and the default `Autoloader` come with
   LemonLDAP::NG 2.25, not 2.24, which only brings fixes over 2.23. The
   plugin READMEs, the installation guide and the quick start now say 2.25.0.
