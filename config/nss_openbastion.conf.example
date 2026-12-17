@@ -20,9 +20,9 @@ verify_ssl = true
 # outside that range is ignored, with a warning in syslog. Read once per
 # process: restart long-running root daemons (auditd, Wazuh, nscd...) after a
 # change. ob-heartbeat refreshes the entries of the session users every 5
-# minutes; at least 900 keeps an idle session resolvable between two runs. See
-# doc/offline-mode/index.rst.
-cache_ttl = 300
+# minutes; at least 900 (the default) keeps an idle session resolvable between
+# two runs. See doc/offline-mode/index.rst.
+cache_ttl = 900
 
 # Signed answers (off, prefer or required): same meaning and rules as in
 # openbastion.conf, see doc/references/security-reference.rst. An invalid value
