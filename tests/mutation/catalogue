@@ -928,6 +928,30 @@ suite   || tests/test_ob_nss_uid_heal.sh
 why     || #493: a name the portal no longer knows must not keep being served
 why     || from disk by the refresher.
 
+id      || nss-drop-uid-leaf-first
+file    || nss/libnss_openbastion.c
+search  ||     struct passwd cur;\n    char curbuf[CACHE_LINE_MAX + 64];\n    time_t cur_created;\n    if (file_cache_load_by_uid(uid, &cur, curbuf, sizeof(curbuf), &cur_created) == 0 &&\n        strcmp(cur.pw_name, name) == 0) {\n        int dirfd = open_cache_dir_read(CACHE_DIR);\n        if (dirfd >= 0) {\n            char leaf[32];\n            snprintf(leaf, sizeof(leaf), "%u", (unsigned)uid);\n            unlinkat(dirfd, leaf, 0);\n            close(dirfd);\n        }\n    }\n\n    int namefd = open_cache_dir_read(CACHE_DIR_BYNAME);\n    if (namefd >= 0) {\n        unlinkat(namefd, name, 0);\n        close(namefd);\n    }\n
+replace ||     int namefd = open_cache_dir_read(CACHE_DIR_BYNAME);\n    if (namefd >= 0) {\n        unlinkat(namefd, name, 0);\n        close(namefd);\n    }\n\n    struct passwd cur;\n    char curbuf[CACHE_LINE_MAX + 64];\n    time_t cur_created;\n    if (file_cache_load_by_uid(uid, &cur, curbuf, sizeof(curbuf), &cur_created) == 0 &&\n        strcmp(cur.pw_name, name) == 0) {\n        int dirfd = open_cache_dir_read(CACHE_DIR);\n        if (dirfd >= 0) {\n            char leaf[32];\n            snprintf(leaf, sizeof(leaf), "%u", (unsigned)uid);\n            unlinkat(dirfd, leaf, 0);\n            close(dirfd);\n        }\n    }\n
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: a drop must remove the per-uid leaf before the per-name one, so
+why     || that a store landing in between is never left without its per-uid leaf.
+
+id      || nss-store-name-leaf-first
+file    || nss/libnss_openbastion.c
+search  ||         file_cache_save_by_name_at(result, now);\n        file_cache_save_at(result, now);\n        g_in_nss_lookup = 0;
+replace ||         file_cache_save_at(result, now);\n        file_cache_save_by_name_at(result, now);\n        g_in_nss_lookup = 0;
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: a store must write the per-name leaf before the per-uid one, so
+why     || that a drop landing in between never leaves the per-name one alone.
+
+id      || nss-refresh-store-name-leaf-first
+file    || nss/libnss_openbastion.c
+search  ||             file_cache_save_by_name_at(result, now);\n            file_cache_save_at(result, now);
+replace ||             file_cache_save_at(result, now);\n            file_cache_save_by_name_at(result, now);
+suite   || tests/test_ob_nss_uid_heal.sh
+why     || #493: the refresh-ahead store writes the per-name leaf first too, for
+why     || the same reason as the normal one.
+
 id      || nss-ignored-value-reported
 file    || nss/libnss_openbastion.c
 search  || warn_ignored_value(key, value, "seconds, 0 to 86400");

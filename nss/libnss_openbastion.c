@@ -1489,8 +1489,8 @@ static void file_cache_save_by_name_at(const struct passwd *pw, time_t stamp)
     }
 
     /* CACHE_DIR_BYNAME lives inside CACHE_DIR, so the parent must exist (and be
-     * trusted) before the subdirectory can be created. getpwnam_r happens to
-     * call file_cache_save_at() first, but do not depend on the call order. */
+     * trusted) before the subdirectory can be created. Do not depend on
+     * another save having created it. */
     int parentfd = open_cache_dir_write(CACHE_DIR);
     if (parentfd < 0) return;
     close(parentfd);
@@ -1777,20 +1777,26 @@ static void file_cache_heal_uid(const char *name, uid_t uid)
 }
 
 /*
- * Forget a user the portal says it does not know: the per-name leaf, and the
- * per-uid leaf when it names that user. Root only; unlinkat() would fail for
- * anyone else anyway.
+ * Forget a user the portal says it does not know: the per-uid leaf when it
+ * names that user, then the per-name leaf. Root only; unlinkat() would fail
+ * for anyone else anyway.
+ *
+ * The order matters, without a lock (#493): every store writes the per-name
+ * leaf first, then the per-uid one, and this drop removes them the other way
+ * round. If a store of the same user from another root process lands in
+ * between, the per-name leaf it wrote survives only if it was written after
+ * our per-name unlink, hence after our per-uid unlink, so its per-uid leaf,
+ * written later still, survives too: "per-name present, per-uid missing"
+ * cannot be the final state. A drop landing between a store's two writes may
+ * instead leave the per-uid leaf alone: harmless, it expires with cache_ttl.
+ * Anything else (a crash between two writes, the expiry unlink in
+ * file_cache_parse_into) is repaired by file_cache_heal_uid() at the next root
+ * lookup by name.
  */
 static void file_cache_drop(const char *name, uid_t uid)
 {
     if (geteuid() != CACHE_TRUSTED_UID) return;
     if (!ob_valid_username(name)) return;
-
-    int namefd = open_cache_dir_read(CACHE_DIR_BYNAME);
-    if (namefd >= 0) {
-        unlinkat(namefd, name, 0);
-        close(namefd);
-    }
 
     struct passwd cur;
     char curbuf[CACHE_LINE_MAX + 64];
@@ -1804,6 +1810,12 @@ static void file_cache_drop(const char *name, uid_t uid)
             unlinkat(dirfd, leaf, 0);
             close(dirfd);
         }
+    }
+
+    int namefd = open_cache_dir_read(CACHE_DIR_BYNAME);
+    if (namefd >= 0) {
+        unlinkat(namefd, name, 0);
+        close(namefd);
     }
 }
 
@@ -2792,8 +2804,9 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
         if (rq == 0) {
             time_t now = time(NULL);
             cache_add_at(name, result, 1, now);
-            file_cache_save_at(result, now);
+            /* Per-name leaf first, then per-uid: see file_cache_drop(). */
             file_cache_save_by_name_at(result, now);
+            file_cache_save_at(result, now);
             g_in_nss_lookup = 0;
             return NSS_STATUS_SUCCESS;
         }
@@ -2861,9 +2874,10 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
         time_t now = time(NULL);
         cache_add_at(name, result, 1, now);
         /* Also save to file cache for cross-process lookups: by UID (getpwuid)
-         * and by name (getpwnam, which has no external cache in front of it). */
-        file_cache_save_at(result, now);
+         * and by name (getpwnam, which has no external cache in front of it).
+         * Per-name leaf first, then per-uid: see file_cache_drop(). */
         file_cache_save_by_name_at(result, now);
+        file_cache_save_at(result, now);
         g_in_nss_lookup = 0;
         return NSS_STATUS_SUCCESS;
     }
