@@ -402,6 +402,25 @@ static void test_refresh_ahead(void)
     check("  both leaves kept their write time",
           leaf_stamp(name_leaf("dwho")) == (long)old && leaf_stamp(uid_leaf(20001)) == (long)old);
 
+    printf("A portal error, per-uid leaf missing, record past half its life: it is put back:\n");
+    configure("");
+    answer("{\"error\":\"boom\"}", 500);
+    store_dwho(old, 0);
+    check("getpwnam(dwho) succeeds", by_name("dwho", &pw) == NSS_STATUS_SUCCESS);
+    check("  the portal was asked", mp_get_seen().requests >= 1);
+    check("  the per-uid leaf is back", access(uid_leaf(20001), F_OK) == 0);
+    check("  getpwuid(20001) succeeds", by_uid(20001, &pw) == NSS_STATUS_SUCCESS);
+
+    printf("Refresh-ahead off, portal in error, per-uid leaf missing: back, nothing asked:\n");
+    unsetenv(NSS_REFRESH_ENV);
+    configure("");
+    answer("{\"error\":\"boom\"}", 500);
+    store_dwho(old, 0);
+    check("getpwnam(dwho) succeeds", by_name("dwho", &pw) == NSS_STATUS_SUCCESS);
+    check("  the portal was not asked", mp_get_seen().requests == 0);
+    check("  the per-uid leaf is back", access(uid_leaf(20001), F_OK) == 0);
+    setenv(NSS_REFRESH_ENV, "1", 1);
+
     printf("The portal no longer knows the name: it is dropped:\n");
     configure("");
     answer(NOUSER, 0);
