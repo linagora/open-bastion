@@ -55,6 +55,29 @@ static uid_t test_geteuid(void)
 }
 #define geteuid() test_geteuid()
 
+/* One-shot hooks: run the real unlinkat()/renameat(), then, once, another
+ * actor. They let a test play one exact interleaving of two root processes. */
+static void (*g_after_unlinkat)(void);
+static void (*g_after_renameat)(void);
+static int test_unlinkat(int dirfd, const char *path, int flags)
+{
+    int r = unlinkat(dirfd, path, flags);
+    void (*f)(void) = g_after_unlinkat;
+    g_after_unlinkat = NULL;
+    if (f) f();
+    return r;
+}
+static int test_renameat(int od, const char *op, int nd, const char *np)
+{
+    int r = renameat(od, op, nd, np);
+    void (*f)(void) = g_after_renameat;
+    g_after_renameat = NULL;
+    if (f) f();
+    return r;
+}
+#define unlinkat(d, p, f) test_unlinkat((d), (p), (f))
+#define renameat(od, op, nd, np) test_renameat((od), (op), (nd), (np))
+
 #include "../nss/libnss_openbastion.c"
 
 #include "mock_portal.h"
@@ -257,8 +280,8 @@ static void store_dwho(time_t stamp, int both)
         .pw_uid = 20001, .pw_gid = 20001, .pw_gecos = (char *)"D Who",
         .pw_dir = (char *)"/home/dwho", .pw_shell = (char *)"/bin/bash",
     };
-    if (both) file_cache_save_at(&pw, stamp);
     file_cache_save_by_name_at(&pw, stamp);
+    if (both) file_cache_save_at(&pw, stamp);
 }
 
 /* ── 1. One portal answer: both leaves, one instant ─────────────────────── */
@@ -439,6 +462,53 @@ static void test_refresh_ahead(void)
     unsetenv(NSS_REFRESH_ENV);
 }
 
+/* ── 3b. A drop and a store of one user racing, without a lock (#493) ────── */
+static void fresh_store_of_dwho(void) { store_dwho(time(NULL), 1); }
+static void drop_of_dwho(void) { file_cache_drop("dwho", 20001); }
+
+static int torn(void)    /* per-name leaf present, per-uid leaf missing */
+{
+    return access(name_leaf("dwho"), F_OK) == 0 &&
+           access(uid_leaf(20001), F_OK) != 0;
+}
+
+static void test_drop_store_race(void)
+{
+    struct passwd pw;
+
+    printf("A store lands right after the drop's first unlink:\n");
+    configure("");
+    answer(DWHO, 0);
+    store_dwho(time(NULL) - 10, 1);
+    g_after_unlinkat = fresh_store_of_dwho;
+    file_cache_drop("dwho", 20001);
+    check("  the hook fired", g_after_unlinkat == NULL);
+    g_after_unlinkat = NULL;
+    check("  not (per-name present and per-uid missing)", !torn());
+
+    printf("A drop runs right after the first rename of a store:\n");
+    configure("");
+    answer(DWHO, 0);
+    g_after_renameat = drop_of_dwho;
+    check("getpwnam(dwho) succeeds", by_name("dwho", &pw) == NSS_STATUS_SUCCESS);
+    check("  the hook fired", g_after_renameat == NULL);
+    g_after_renameat = NULL;
+    check("  not (per-name present and per-uid missing)", !torn());
+
+    printf("The same, for the refresh-ahead store:\n");
+    setenv(NSS_REFRESH_ENV, "1", 1);
+    configure("");
+    answer(DWHO, 0);
+    store_dwho(time(NULL) - 200, 1);     /* past half of cache_ttl = 300 */
+    g_after_renameat = drop_of_dwho;
+    check("getpwnam(dwho) succeeds", by_name("dwho", &pw) == NSS_STATUS_SUCCESS);
+    check("  the portal was asked", mp_get_seen().requests >= 1);
+    check("  the hook fired", g_after_renameat == NULL);
+    g_after_renameat = NULL;
+    unsetenv(NSS_REFRESH_ENV);
+    check("  not (per-name present and per-uid missing)", !torn());
+}
+
 /* ── 4. Out-of-range values are reported ─────────────────────────────────── */
 static void test_ignored_value_is_reported(void)
 {
@@ -495,6 +565,8 @@ int main(void)
     test_heal();
     printf("\n");
     test_refresh_ahead();
+    printf("\n");
+    test_drop_store_race();
     printf("\n");
     test_ignored_value_is_reported();
     mp_stop();

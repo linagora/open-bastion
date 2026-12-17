@@ -147,7 +147,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the per-name entry. The two entries of one portal answer carry the same
   write time. A numeric value of `nss_openbastion.conf` outside its range,
   such as `cache_ttl = 172800`, is now reported in syslog instead of being
-  silently ignored (#493).
+  silently ignored. A store writes the per-name entry first and a drop
+  removes the per-uid one first, so that a drop racing with a store of the
+  same user cannot leave the per-name entry alone. Other races are repaired
+  by the next root lookup by name (#493).
 - `ob-heartbeat` keeps the users of the open sessions resolvable: after each
   heartbeat it looks each of them up as root, with `OB_NSS_REFRESH_AHEAD=1`.
   The NSS module then asks the portal again for a record past half of its
