@@ -113,7 +113,12 @@ for the setup.
     apply within minutes (bounded by the :doc:`offline cache
     </offline-mode/index>` TTL).
 
-  - Offboarding: remove from the group or close the SSO account.
+  - Offboarding: remove from the group or close the SSO account. On a
+    maximum security target those are only the first two layers: the
+    certificates are revoked through the ``ssh-ca`` admin endpoints and the
+    KRL is propagated with :doc:`ob-krl-refresh(8)
+    </references/man/ob-krl-refresh>`, the ``client_secret`` of the zone is
+    rotated, and the service accounts keep their own ``.pub`` to withdraw.
 
 Open Bastion side (per server)
 ------------------------------
