@@ -170,7 +170,7 @@ generate_client_jwt() {
     local audience="$3"
 
     # No openssl fallback: `openssl dgst -hmac` takes the key on argv, readable
-    # by any local user via /proc. See doc/security/01-enrollment.rst.
+    # by any local user via /proc.
     if [ -z "$OB_CLIENT_JWT" ]; then
         log_error "ob-client-jwt not found: cannot authenticate to the portal"
         log_error "It ships with open-bastion; set OB_CLIENT_JWT to its path if it is elsewhere."
