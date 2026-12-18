@@ -287,7 +287,7 @@ fi
 
 # ── Test 9: a killed forwarder is an aborted recording, not a completed one
 #
-# #287 / EBIOS MT34: the forwarder runs as the recorded user, who can kill it
+# #287: the forwarder runs as the recorded user, who can kill it
 # from inside the session. An unframed stream ends in EOF either way, and the
 # sink stamped both "completed". Now only the end-of-stream frame, sent after a
 # clean EOF on the FIFO, completes a recording.
