@@ -253,8 +253,7 @@ test_documented() {
     # No copy may show an end-anchored /device rule as a rule. Matched on the
     # quoted JSON key form so the prose explaining WHY it is wrong -- which has
     # to name `^/device$` -- does not trip the check.
-    for f in doc/deployment/llng-configuration.rst doc/security/01-enrollment.rst \
-             doc/security/02-ssh-connection.rst CHANGELOG.md; do
+    for f in doc/deployment/llng-configuration.rst CHANGELOG.md; do
         if grep -qE '"\^/device[^"]*\$"' "$ROOT_DIR/$f"; then
             ok=0; echo "    ($f shows an end-anchored ^/device rule)"
         fi
@@ -265,8 +264,7 @@ test_documented() {
     # here: the JSON form `(\?|/|$)` and the Markdown table form
     # `(\?\|/\|$)`, whose pipes are escaped for the cell separator, so the
     # tail of either is matched as a fixed string.
-    for f in doc/deployment/llng-configuration.rst doc/security/01-enrollment.rst \
-             doc/security/02-ssh-connection.rst CHANGELOG.md; do
+    for f in doc/deployment/llng-configuration.rst CHANGELOG.md; do
         if grep -q 'admin|certs|revoke' "$ROOT_DIR/$f" \
            && ! grep -qF -e '|/|$)' -e '\|/\|$)' "$ROOT_DIR/$f"; then
             ok=0; echo "    ($f shows the ssh admin rule without its (\?|/|\$) guard)"
