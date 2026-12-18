@@ -53,10 +53,10 @@ Security review
 ~~~~~~~~~~~~~~~
 
 If you review the security of a deployment: :doc:`security` lists the
-controls and what they do not cover, the :doc:`security reference
-</references/security-reference>` is the exhaustive catalogue, and the
-:doc:`EBIOS Risk Manager study </security/index>` (in French) is the
-formal analysis of the maximum security target.
+controls and what they do not cover — including the
+:ref:`conditions of employment <conditions-of-employment>` to verify on the
+target — and the :doc:`security reference </references/security-reference>` is
+the exhaustive catalogue.
 
 .. _start-here:
 
@@ -123,12 +123,3 @@ formal analysis of the maximum security target.
    desktop-sso/index
    references/man/desktop-commands
 
-
-.. toctree::
-   :caption: Security Analysis (EBIOS RM)
-   :hidden:
-   :maxdepth: 2
-   :glob:
-
-   Introduction <security/index>
-   security/[0-9]*
