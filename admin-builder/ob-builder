@@ -2863,7 +2863,7 @@ EOF
     log_info "Stub Ansible role written to $outpath"
 }
 
-# The portal side of R-P1, written next to the artefact.
+# The portal side of CE03/CE21, written next to the artefact.
 #
 # `pamAccessServerGroups` and `pamAccessAllowedRps` are Manager settings: no
 # installer and no Ansible task can set them, and probing the portal for their

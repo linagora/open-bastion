@@ -11,10 +11,11 @@ something an SSO should offer.
 
 Until items 1 to 3 are in place, **any host enrolled in this project can
 declare itself a bastion** on `/pam/authorize` and obtain a hop voucher (12 h
-by default) for a user. That is risk **R-P1**, and for `0.7.0` it is a release
-prerequisite rather than a condition of employment left to the deployment.
+by default) for a user. That is not a hardening option: until items 1 to 3 are
+in place the deployment is not safe to run, and nothing on the hosts can
+compensate for it.
 
-## 1. `pamAccessServerGroups` — required
+## 1. `pamAccessServerGroups` — required (CE03)
 
 Map each `client_id` to the `server_group` it is allowed to claim. This
 artefact enrols with:
@@ -27,7 +28,7 @@ artefact enrols with:
 Until this mapping exists, `server_group` is read **from the request body**,
 which is exactly what lets a caller declare its own role.
 
-## 2. `pamAccessAllowedRps` — required
+## 2. `pamAccessAllowedRps` — required (CE21)
 
 List the RPs allowed on `/pam/*`. An **empty list means "no change"**, kept for
 upgrade compatibility, so the upstream audience binding does nothing at all
@@ -37,7 +38,7 @@ This assumes the bastions are enrolled under a `client_id` of their own,
 distinct from the one the rest of the project uses. If `@@CLIENT_ID@@` is
 shared with your backends, split it before setting this.
 
-## 3. Plugin version — required
+## 3. Plugin version — required (CE16)
 
 The four LemonLDAP::NG plugins must be at a published version that contains
 both settings. `v0.5.2` has neither.
@@ -46,7 +47,7 @@ both settings. `v0.5.2` has neither.
 
 Pins the source address of the hop certificate. Off by default.
 
-## 5. `allowed_bastions` on every backend — the residual defence
+## 5. `allowed_bastions` on every backend — the residual defence (CE06)
 
 This one is on the hosts, not the portal:
 
@@ -82,7 +83,7 @@ logs them; switch to `required` only once that release is deployed and the
 logs show no unsigned answer — a host under `required` with a stale JWKS
 refuses every SSO login (UPGRADE-NOTES.md).
 
-## 7. `hashedSessionStore` — recommended
+## 7. `hashedSessionStore` — recommended (CE22)
 
 *General Parameters* > *Advanced parameters* > *Security* > *Hashed session
 storage*. The portal's session store holds the refresh token of every host
@@ -107,5 +108,7 @@ on the portal* in `doc/references/security-reference.rst`.
 
 ---
 
-References: `doc/security/09-portail-llng.rst` (R-P1) and
-`doc/security/08-dossier-homologation.rst` (CE03, CE06, CE16, CE21, CE22).
+References: “Security features” in the administrator guide, section
+*Conditions of employment* — the CE ids above are the rows it lists — and
+section *Fail-open vs fail-closed*. Items 4 and 6 are recommendations that
+section does not carry as conditions.
