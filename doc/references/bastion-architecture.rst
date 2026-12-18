@@ -207,7 +207,7 @@ Server groups let you apply different access rules per environment. The per-grou
 
    Do not confuse this with ``pamAccessServerGroups``, a different setting: an **authority map ``client_id → server_group``** that, when non-empty, forces a host's server group from its enrolled ``client_id`` instead of trusting the request.
 
-   **From 0.7.0 it is required**, not optional. Left empty, ``server_group`` is read from the request body, and any enrolled host that is compromised can claim to be a bastion (risk R-P1). The price is that the "one ``client_id`` per project, several server groups inside it" model no longer works as such: each server group needs its own ``client_id``, because an unmapped one is refused. See `UPGRADE-NOTES.md <https://github.com/linagora/open-bastion/blob/main/UPGRADE-NOTES.md>`__, B0.
+   **From 0.7.0 it is required**, not optional. Left empty, ``server_group`` is read from the request body, and any enrolled host that is compromised can claim to be a bastion — see the :ref:`conditions of employment <conditions-of-employment>`. The price is that the "one ``client_id`` per project, several server groups inside it" model no longer works as such: each server group needs its own ``client_id``, because an unmapped one is refused. See `UPGRADE-NOTES.md <https://github.com/linagora/open-bastion/blob/main/UPGRADE-NOTES.md>`__, B0.
 
 Each server enrolls with its server_group:
 
@@ -625,7 +625,7 @@ The ``ssh-ca`` plugin must be active (``sshCaActivation=1``).
 
 Because it is server-assigned, the only way to learn it is to ask the portal: run ``ob-bastion-id`` on the enrolled bastion (it POSTs to ``/pam/whoami`` and prints the ``bastion_id`` the server returns; against a portal on plugins older than 0.6.0 it falls back to the removed ``/pam/bastion-token`` probe, which returns the same value). Do not guess it from the ``client_id``, and note that **re-enrolling a bastion gives it a new ``bastion_id``**, which every backend allowlist must then be updated with.
 
-PAM server groups provide finer-grained policy *within* a project. The cert-minting security rests on the voucher, not on the group — see :doc:`/security/00-architecture`.
+PAM server groups provide finer-grained policy *within* a project. The cert-minting security rests on the voucher, not on the group — see :doc:`/references/security-reference`.
 
 Ephemeral certificate fields
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

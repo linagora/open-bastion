@@ -93,7 +93,7 @@ validate_config() {
 
 # Default is accept-new (TOFU) unless SSH_OPTIONS sets StrictHostKeyChecking.
 # ssh keeps the first value given, so this must follow SSH_OPTIONS.
-# See doc/security/02-ssh-connection.rst.
+# Fail-open vs fail-closed is described in doc/security.rst.
 build_host_key_opts() {
     # Consumed by the sourcing script (ob-ssh / ob-scp / ob-sftp), not this lib.
     # shellcheck disable=SC2034

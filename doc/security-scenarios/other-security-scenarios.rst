@@ -2,10 +2,9 @@ Other security scenarios
 ========================
 
 The four scenarios other than :doc:`the default
-</security-scenarios/max-security-scenario>`. None of them is covered by
-the :doc:`security study </security/index>`, and
-:doc:`/security-scenarios/index` compares all five and tells how one is
-selected.
+</security-scenarios/max-security-scenario>`. None of them is analysed in this
+guide, and :doc:`/security-scenarios/index` compares all five and tells how one
+is selected.
 
 .. _pam-modes-mode-a-llng-token-only-strictest:
 

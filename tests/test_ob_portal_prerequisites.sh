@@ -39,7 +39,7 @@ run_test() {
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-echo "=== portal-side prerequisite for R-P1 (#268) ==="
+echo "=== portal-side prerequisite for CE03/CE21 (#268) ==="
 
 # ── 1. The text exists and says the load-bearing things ──────────────────────
 test_text_content() {
@@ -48,7 +48,7 @@ test_text_content() {
         return
     fi
     local missing="" k
-    for k in pamAccessServerGroups pamAccessAllowedRps allowed_bastions R-P1; do
+    for k in pamAccessServerGroups pamAccessAllowedRps allowed_bastions CE03; do
         grep -q -- "$k" "$TEXT" || missing="$missing $k"
     done
     if [ -z "$missing" ]; then

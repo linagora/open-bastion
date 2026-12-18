@@ -1,9 +1,7 @@
 # Sphinx configuration for the Open Bastion documentation.
 #
-# Two parts live in this one project: the English technical documentation at
-# the top level, and the French EBIOS Risk Manager security study under
-# security/. Build it with `sphinx-build -W -b html doc <outdir>`, or through
-# CMake with -DBUILD_DOC=ON.
+# Build it with `sphinx-build -W -b html doc <outdir>`, or through CMake with
+# -DBUILD_DOC=ON. Every page is in English.
 import importlib.util
 import os
 import re
@@ -38,9 +36,8 @@ version = release = _version()
 root_doc = "index"
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
-# The study under security/ is French, the rest is English. Sphinx has one
-# language per project, so the generated UI strings stay English and each page
-# speaks for itself.
+# One language per project: Sphinx has one, so the generated UI strings stay
+# English and every page is written in English.
 language = "en"
 
 

@@ -201,7 +201,8 @@ file    || scripts/ob-bastion-setup
 search  || \n    print_portal_prerequisites\n}
 replace || \n}
 suite   || tests/test_ob_portal_prerequisites.sh
-why     || #268: R-P1 is the one risk the product can neither fix nor verify --
+why     || #268: the portal-side prerequisite (CE03, CE21) is the one thing the
+why     || product can neither fix nor verify --
 why     || pamAccessServerGroups lives in the LLNG Manager. The only enforcement
 why     || available is that every setup run says so, so the summary must reach
 why     || it.

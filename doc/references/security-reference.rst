@@ -75,7 +75,7 @@ Every caller signs: the PAM module (``/pam/verify``, ``/pam/authorize``, ``/pam/
 
 The shell callers sign through ``ob-sign-request``, never through ``openssl dgst -sha256 -hmac "$secret"``. OpenSSL takes the HMAC key on the command line and offers no form that reads it from a file or the environment; ``/proc/<pid>/cmdline`` is world-readable, so on a bastion that one-liner would hand the fleet-wide signing secret to every user with a shell, every few minutes, forever. ``ob-sign-request`` reads the secret from the root-only configuration file and takes the body on stdin — which matters too, since ``ob-heartbeat`` signs a body carrying the host's ``refresh_token``.
 
-**Why a shared HMAC secret rather than mTLS.** The secret is one key for the whole portal (``pamAccessRequestSigningSecret``), so it identifies no host: the per-host token obtained at enrollment does. The signature only adds integrity and replay protection on top of TLS, and a compromised host leaks that layer, not the identity of the other hosts. mTLS would need a per-host X.509 client certificate, hence a second PKI to issue, rotate and revoke at enrollment, which today yields only OAuth tokens. It would also be enforced wherever TLS terminates, often a reverse proxy that then hands the portal a header to trust, whereas the HMAC is checked by the pam-access plugin itself. mTLS remains a track for R5 in :doc:`/security/99-risk-reduce`.
+**Why a shared HMAC secret rather than mTLS.** The secret is one key for the whole portal (``pamAccessRequestSigningSecret``), so it identifies no host: the per-host token obtained at enrollment does. The signature only adds integrity and replay protection on top of TLS, and a compromised host leaks that layer, not the identity of the other hosts. mTLS would need a per-host X.509 client certificate, hence a second PKI to issue, rotate and revoke at enrollment, which today yields only OAuth tokens. It would also be enforced wherever TLS terminates, often a reverse proxy that then hands the portal a header to trust, whereas the HMAC is checked by the pam-access plugin itself. mTLS remains a possible track, not a requirement.
 
 Signed answers (optional)
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -161,6 +161,71 @@ For OAuth2 token introspection and refresh operations, the module uses **JWT Cli
 - Each request includes a unique JWT signed with HMAC-SHA256
 - JWT contains: ``iss``, ``sub``, ``aud``, ``exp``, ``iat``, and unique ``jti`` (UUID v4)
 - JWT validity is 5 minutes to prevent replay attacks
+
+ANSSI OpenID Connect recommendations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Where the `ANSSI recommendations for securing OpenID Connect
+<https://cyber.gouv.fr/publications/recommandations-pour-la-securisation-de-la-mise-en-oeuvre-du-protocole-openid-connect>`__
+meet this deployment, and what they require of the portal rather than of the
+module (upstream reference: `LLNG issue #3030
+<https://gitlab.ow2.org/lemonldap-ng/lemonldap-ng/-/issues/3030>`__).
+
+.. list-table::
+   :header-rows: 1
+
+   * - Recommendation
+     - Reference
+     - Where it is satisfied
+     - Implementation
+   * - Client authentication by JWT
+     - R8, R8+
+     - this module
+     - ``client_secret_jwt`` (RFC 7523), HMAC-SHA256
+   * - JWT replay protection
+     - —
+     - this module
+     - unique ``jti`` claim in every JWT
+   * - Random authorization codes
+     - R18, R24
+     - LemonLDAP::NG
+     - generated server-side
+   * - Code invalidated once used
+     - R30
+     - LemonLDAP::NG
+     - handled by the portal
+   * - Bounded ``access_token`` lifetime
+     - R33
+     - LemonLDAP::NG
+     - ``oidcRPMetaDataOptionsAccessTokenExpiration``
+   * - No token in the logs
+     - R32
+     - this module
+     - no token is ever logged
+   * - PKCE on the device flow
+     - extension
+     - this module
+     - ``code_verifier`` / ``code_challenge`` (S256)
+   * - PKCE mandatory
+     - extension
+     - LemonLDAP::NG
+     - ``oidcRPMetaDataOptionsRequirePKCE: 1``
+   * - Hashed token storage
+     - R21, R25
+     - LemonLDAP::NG
+     - hashed session storage (2.19.0+), see above
+
+Recommended options for the enrolment OIDC client, in the Manager under *OIDC
+→ Relying Parties → pam-access → Options*:
+
+.. code:: yaml
+
+   oidcRPMetaDataOptionsAuthMethod: client_secret_jwt   # R8+
+   oidcRPMetaDataOptionsRequirePKCE: 1                  # PKCE mandatory
+   oidcRPMetaDataOptionsAllowImplicitFlow: 0            # flows not used (R1)
+   oidcRPMetaDataOptionsAllowHybridFlow: 0
+   oidcRPMetaDataOptionsAccessTokenExpiration: 3600     # R33
+   oidcRPMetaDataOptionsRefreshTokenRotation: 1
 
 Automatic token rotation
 ~~~~~~~~~~~~~~~~~~~~~~~~

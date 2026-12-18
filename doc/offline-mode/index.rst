@@ -308,8 +308,7 @@ so ``allowed_bastions`` and the source-address pinning stop applying to it.
 The audit trail, on the other hand, survives — a plain ``ssh`` run inside a
 bastion session is recorded like any other command. What is not recorded is
 a ``ssh -J`` ProxyJump from a workstation, which uses a channel the forced
-command never sees, the gap R-S25 describes in
-:doc:`the risk study </security/99-risk-reduce>`.
+command never sees.
 
 Prefer the two mechanisms designed for the outage: a break-glass service
 account, which logs in with no portal call, and out-of-band console access.

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- "Conditions of employment" in *Security features* (`doc/security.rst`):
+  CE01–CE22, how to verify each on the target and what stays unprotected
+  without it. The setup scripts, `ob-portal-prerequisites.txt` and
+  `ob-builder`'s per-deployment `PORTAL-CHECKLIST-<role>.md` point there.
+
 - `ob-bastion-setup --enable-authorized-keys-file`: under maximum security,
   `~/.ssh/authorized_keys` comes back for the members of the
   `open-bastion-authorized-keys` group only, through a `Match Group` drop-in,
@@ -135,6 +140,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged, byte for byte (#482, #483).
 - SSH key blobs and the portal's signed answers are decoded faster; nothing
   changes for users (#480, #481).
+
+### Removed
+
+- The French EBIOS Risk Manager security study (`doc/security/`, twelve pages)
+  and its consistency check (`tests/test_ob_ebios_matrices.sh`,
+  `tests/ebios_matrix_check.py`). The risk analysis is maintained outside this
+  repository; the conditions of employment an operator needs are in *Security
+  features*, and the design documentation the study duplicated was already in
+  `doc/references/`. The `open-bastion-doc` package no longer ships those
+  pages.
 
 ### Fixed
 

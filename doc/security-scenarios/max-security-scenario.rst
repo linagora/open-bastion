@@ -3,9 +3,9 @@ Maximum security
 
 Maximum security is what Open Bastion deploys by default: SSH access
 uses certificates signed by the LLNG SSH CA, and ``sudo`` requires a
-temporary LLNG token. It is the scenario the :doc:`security study
-</security/index>` covers, and the default answer of the
-:doc:`ob-builder(1) </references/man/ob-builder>` questionnaire.
+temporary LLNG token. It is the default answer of the
+:doc:`ob-builder(1) </references/man/ob-builder>` questionnaire, and the
+reference deployment the guide describes.
 :doc:`/security-scenarios/index` compares it with the four other
 scenarios.
 
