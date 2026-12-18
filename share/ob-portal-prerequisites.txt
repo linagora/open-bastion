@@ -1,5 +1,5 @@
 ──────────────────────────────────────────────────────────────────────────
-PORTAL-SIDE PREREQUISITE (R-P1) — this host cannot check it for you
+PORTAL-SIDE PREREQUISITE (CE03, CE21) — this host cannot check it for you
 ──────────────────────────────────────────────────────────────────────────
 Until the LemonLDAP::NG portal is configured as below, ANY host enrolled in
 this project can declare itself a bastion on /pam/authorize and obtain a hop
@@ -30,6 +30,6 @@ four above are not in place):
        ob-backend-setup --allowed-bastions <bastion_id>[,<id>...]
      An empty file accepts a voucher from any bastion the SSO vouched for.
 
-References: doc/security/09-portail-llng.rst (R-P1),
-doc/security/08-dossier-homologation.rst (CE03, CE06, CE16, CE21).
+References: "Security features" in the administrator guide, section
+Conditions of employment (CE03, CE06, CE16, CE21).
 ──────────────────────────────────────────────────────────────────────────

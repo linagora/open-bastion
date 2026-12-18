@@ -169,10 +169,9 @@ upgrade, a helper that stopped running — the module calls
 ``/pam/authorize`` without it, the plugin treats the field as optional,
 and the binding silently stops existing. With
 ``fingerprint_required = true`` the session is refused at login instead,
-with an audited reason. The residual scores of R-S3 and R-S15 in
-:doc:`/security/index` assume the binding holds, which is why the
-homologation dossier carries the setting as condition of use CE09
-(:doc:`/security/08-dossier-homologation`). From plugin 0.6.0 the portal
+with an audited reason. The binding is what the fingerprint controls depend on,
+which is why the setting stands as condition of employment CE09
+(:ref:`conditions of employment <conditions-of-employment>`). From plugin 0.6.0 the portal
 gains the matching half — ``pamAccessRequireFingerprint``, and a
 15-minute cap on unbound vouchers — which turns the same drift into hop
 failures a quarter of an hour into a session: visible, but much further
@@ -565,3 +564,149 @@ Notes:
   tamper-evident layout.
 - Do not manage the recordings directory with ``logrotate``: renaming
   recordings may break their coherence.
+
+.. _conditions-of-employment:
+
+Conditions of employment
+------------------------
+
+Applied together, these conditions are what turns the configuration into the
+properties this guide claims for it: an access the SSO authenticates and
+authorizes, bounded in time, revocable — a withdrawn certificate stops working
+within 30 minutes — and a trace that leaves the host as it is produced, so that
+deleting the local copy does not delete the record. Root is trusted throughout:
+the recordings are tamper-evident against the user, not against root. These
+conditions also close the holes the product ships with: without CE03, CE06 and
+CE21, any host enrolled in the project can declare itself a bastion. Each row
+gives the check to run and what stays unprotected without it.
+
+The product imposes few of them and can verify almost none of them: check them
+on the target and keep the evidence.
+
+Most rows were written for the maximum security configuration — SSH certificates
+signed by the LLNG CA, ``sudo`` gated by an LLNG token, session recording
+fail-closed — the configuration this guide documents and the default answer of
+the :doc:`ob-builder(8) </references/man/ob-builder>` questionnaire. A deployment
+on one of the :doc:`other scenarios </security-scenarios/index>` inherits only
+those its layers actually use: without certificates there is no KRL (CE11,
+CE18), no CA key (CE13) and no fingerprint binding (CE09); without session
+recording, CE10 and CE14 fall away. CE03, CE21 and CE22 hold for every
+deployment, because every deployment enrols hosts with ``pam-access``.
+
+With :doc:`ob-builder(8) </references/man/ob-builder>` the portal-side items are
+filtered for the deployment and written, pre-filled with its ``client_id`` and
+``server_group``, into a ``PORTAL-CHECKLIST-<role>.md`` next to the artefacts.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 42 50
+
+   * - Id
+     - Condition
+     - How to verify, and what is unprotected without it
+   * - CE01
+     - ``locationRules`` on ``^/device`` restrict who may approve an enrolment
+     - Manager LLNG → portal vhost → the rule is present; negative test with a
+       non-approver account. Otherwise any authenticated user can approve an
+       enrolment.
+   * - CE02
+     - ``locationRules`` on ``^/ssh/(admin|certs|revoke)`` *(certificate
+       deployments)*
+     - Same; check that ``/ssh/revoked`` (the public KRL) stays reachable, and
+       keep the ``(\?|/|$)`` guard on the rule or it swallows it.
+   * - CE03
+     - ``pamAccessServerGroups`` filled in
+     - Manager LLNG: the ``client_id`` → ``server_group`` mapping exists. While
+       it is empty, ``server_group`` is read from the request body, and **any
+       host enrolled in the project can declare itself a bastion** and obtain a
+       hop voucher.
+   * - CE04
+     - ``RequirePKCE = 1`` on the enrolment OIDC client
+     - Manager LLNG → RP → PKCE option. Otherwise the device flow accepts an
+       intercepted authorization code.
+   * - CE05
+     - CrowdSec **and a bouncer** actually deployed
+     - The plugin only raises an alert: without a bouncer, nothing is blocked.
+       Check the chain end to end.
+   * - CE06
+     - ``allowed_bastions`` set on every backend *(deployments with a bastion
+       hop)*
+     - ``cat /etc/open-bastion/allowed_bastions`` non-empty on each backend, and
+       no ``authpriv`` alert in the logs. An empty file accepts a voucher from
+       any bastion the SSO vouched for.
+   * - CE07
+     - Hardening confinement enabled (``--enable-hardening``)
+     - Without it the confinement risks go back to their unmitigated likelihood
+       and impact.
+   * - CE08
+     - ``auditd`` trace enabled (``--enable-audit-trace``)
+     - Without it administrative actions on the bastion leave no kernel-level
+       trace.
+   * - CE09
+     - ``fingerprint_required = true`` on hosts in certificate mode
+     - Without it the fingerprint binding silently disappears when the spool is
+       missing.
+   * - CE10
+     - Session recording active and fail-closed (the default)
+     - No ``--disable-session-recorder`` in the setup line; ``ob-record.socket``
+       active.
+   * - CE11
+     - KRL deployed and refreshed in ≤ 30 minutes, with a freshness alert
+       *(certificate deployments)*
+     - ``RevokedKeys`` in ``sshd_config`` and the file's age monitored; without
+       it a revoked certificate keeps working.
+   * - CE12
+     - Out-of-band rescue service account **and** console access, tested
+     - A dated recovery test. Fail-closed recording means no login at all if the
+       recorder cannot start.
+   * - CE13
+     - SSH CA private key: access to the LLNG Manager restricted and audited
+     - The key is stored in the LLNG configuration, so read access to that
+       configuration is equivalent to holding the CA.
+   * - CE14
+     - ``auditd`` logs and recordings exported to a remote collector
+     - Without the export, root on the bastion can erase the trace after the
+       fact.
+   * - CE15
+     - ``client_secret_mode: prompt`` or the secret under ``ansible-vault``;
+       bundles not versioned
+     - No plaintext ``ob_client_secret`` in a repository or a backup.
+   * - CE16
+     - The four LLNG plugins at a pinned, deployed version
+     - Pin the version at decision time, then check it on the portal. Older
+       plugins enforce neither ``pamAccessServerGroups`` nor the audience
+       binding.
+   * - CE17
+     - Rate limiting on ``/ssh/sign`` at the portal's reverse proxy
+       *(certificate deployments)*
+     - Reverse-proxy configuration; watch the KRL size and the signing time.
+   * - CE18
+     - KRL plausibility check before deployment (``ssh-keygen -Q -l -f``)
+       *(certificate deployments)*
+     - A KRL truncated after its header passes a plain read and makes ``sshd``
+       fail on every key.
+   * - CE19
+     - ``ob-bastion-id`` checked after every enrolment: a host without a
+       device-id is refused
+     - When the synthetic session fails, the plugin answers ``PE_OK`` and the
+       host gets a token with no machine identity.
+   * - CE20
+     - ``ssh_key_policy_enabled = true`` on maximum-security targets
+     - The code default is ``false`` (:file:`src/config.c`), and ``ssh-ca``
+       before the plugins release that enforces it applies no key-type or size
+       constraint at all.
+   * - CE21
+     - ``pamAccessAllowedRps`` filled in, bastions enrolled under a ``client_id``
+       of their own
+     - Manager LLNG: the list is not empty. An empty list means "no change", kept
+       for upgrade compatibility, so the upstream audience binding does nothing
+       at all until it is filled.
+   * - CE22
+     - ``hashedSessionStore`` enabled on the portal
+     - Manager → General Parameters → Advanced → Security. The session store
+       holds the refresh token of every enrolled host; by default each is stored
+       under its own value, so whoever reads the store can act as any of them. On
+       an existing portal, convert the sessions first
+       (``convertToHashSessionStorage``), or every host loses its token at its
+       next heartbeat.
+

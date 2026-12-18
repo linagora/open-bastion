@@ -397,7 +397,7 @@ test_connectivity() {
     fi
 }
 
-# A desktop is not a bastion but is an enrolled host, so R-P1 applies here too.
+# A desktop is not a bastion but is an enrolled host, so the prerequisite applies here too.
 print_portal_prerequisites() {
     local d f
     d="${OB_DATA_DIR:-/usr/lib/open-bastion}"
@@ -412,9 +412,10 @@ print_portal_prerequisites() {
         cat "$f"
     else
         echo ""
-        echo "PORTAL-SIDE PREREQUISITE (R-P1): set pamAccessServerGroups and"
+        echo "PORTAL-SIDE PREREQUISITE (CE03, CE21): set pamAccessServerGroups and"
         echo "pamAccessAllowedRps in the LLNG Manager, or any enrolled host can"
-        echo "declare itself a bastion. See doc/security/09-portail-llng.rst."
+        echo "declare itself a bastion. See \"Security features\" in the"
+        echo "administrator guide, section Conditions of employment."
         echo "($f is missing — reinstall the open-bastion package)"
     fi
 }
