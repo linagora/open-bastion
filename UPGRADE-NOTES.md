@@ -10,6 +10,17 @@ move independently, so each part below says when it applies.
 
 ## Unreleased
 
+**The EBIOS RM study left the documentation package.** `open-bastion-doc` no
+longer ships `doc/security/` (the French risk study). The risk analysis is
+maintained outside this repository. What an operator needs from it is now
+section *Conditions of employment* of *Security features*
+(`/usr/share/doc/open-bastion-doc/html/security.html`), which the setup
+scripts and `ob-portal-prerequisites.txt` cite. The revocation procedure that
+sat in the same directory left with it: it was a runbook for the deploying
+organisation, not a description of the product. What stays product-specific is
+the lifecycle paragraph of *Access & Permissions* and the KRL propagation
+documented with `ob-krl-refresh`.
+
 **Service accounts (#358).** `key_fingerprint` is now enforced. Before
 upgrading, check on each host that every key a service account can log in
 with has it, or the account is locked out:
