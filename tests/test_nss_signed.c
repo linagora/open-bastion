@@ -47,6 +47,7 @@ const char *test_pam_conf_path(void);
 #define CACHE_TRUSTED_UID    (getuid())
 #define NSS_OB_CONF          test_conf_path()
 #define NSS_CONF_TRUSTED_UID (getuid())
+#define NSS_TOKEN_TRUSTED_UID (getuid())
 #define NSS_OB_PAM_CONF      test_pam_conf_path()
 
 #include "../nss/libnss_openbastion.c"
@@ -582,6 +583,96 @@ static void test_request_signing(void)
     mt_stop();
 }
 
+/* The token file load_server_token() reads; NSS_TOKEN_TRUSTED_UID is this
+ * test's uid, root in the shipped module. */
+static void write_token(const char *token)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%s/server_token.json", base());
+    write_file(path, token, 0600);
+}
+
+static void forget_token(void)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%s/server_token.json", base());
+    unlink(path);
+}
+
+/*
+ * A trusted 401 reloads the server token and asks once more only if the
+ * reloaded credential differs. A reload that finds the same token, a
+ * 5xx, and an answer that did not verify are one round trip each; the retry of
+ * a rotated token is answered.
+ */
+static void test_token_retry(void)
+{
+    struct passwd pw;
+    char buf[4096];
+    mp_answer_t a, ok;
+
+    printf("a trusted 401 and the server token:\n");
+
+    write_token("server-access-token");
+    configure(conf_lines("off", NULL, 0));
+    a = plain_answer(NOUSER);
+    a.status = 401;
+    mp_set(&a);
+    check("same token on disk: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    write_token("rotated-access-token");
+    configure(conf_lines("off", NULL, 0));
+    a = plain_answer(NOUSER);
+    a.status = 401;
+    ok = plain_answer(DWHO);
+    mp_set_sequence(&a, 1, &ok);
+    check("a rotated token: asked again and served",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_SUCCESS
+          && pw.pw_uid == 20001 && mp_get_seen().requests == 2);
+    check("  ... the reloaded token is adopted",
+          g_config.server_token && strcmp(g_config.server_token,
+                                          "rotated-access-token") == 0);
+
+    write_token("rotated-access-token");
+    configure(conf_lines("off", NULL, 0));
+    a = plain_answer(NOUSER);
+    a.status = 500;
+    mp_set(&a);
+    check("a 5xx with a token to reload: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    forget_token();
+    configure(conf_lines("required", g_jwks, 1));
+    a = plain_answer(NOUSER);
+    a.status = 401;
+    mp_set(&a);
+    check("an unsigned 401: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    write_token("server-access-token");
+    configure(conf_lines("required", g_jwks, 1));
+    a = signed_answer(NOUSER);
+    a.status = 401;
+    mp_set(&a);
+    check("a verified 401 with the same token: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    write_token("rotated-access-token");
+    configure(conf_lines("required", g_jwks, 1));
+    a = signed_answer(NOUSER);
+    a.status = 401;
+    ok = signed_answer(DWHO);
+    mp_set_sequence(&a, 1, &ok);
+    check("a verified 401 with a rotated token: asked again and served",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_SUCCESS
+          && pw.pw_uid == 20001 && mp_get_seen().requests == 2);
+}
+
 /*
  * A name outside the grammar can never be an account, and building a fallback
  * home from it unchecked put any byte in pw_dir (#397).
@@ -635,6 +726,8 @@ int main(void)
     test_prefer_off();
     printf("\n");
     test_request_signing();
+    printf("\n");
+    test_token_retry();
     printf("\n");
     test_invalid_name_never_yields_a_home();
 

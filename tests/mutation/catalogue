@@ -880,13 +880,33 @@ why     || #293: getpwuid is what the session's own processes ask.
 
 id      || nss-retry-only-on-transient
 file    || nss/libnss_openbastion.c
-search  || if (qr == -1) {
-replace || if (qr < 0) {
+search  || if (rc == NSS_TOKEN_REJECTED && reload_server_token_if_changed(token)) {
+replace || if (rc < 0) {
 suite   || tests/test_ob_nss_force_shell.sh
 why     || #430: retrying on the buffer case (-2) reloads the token and makes a
 why     || second round trip for a buffer the caller chose too small, and the
 why     || retry swallows the -2 -- the caller is sent UNAVAIL/EAGAIN again
 why     || instead of growing its buffer.
+
+id      || nss-retry-only-on-401
+file    || nss/libnss_openbastion.c
+search  || return http_code == 401 ? NSS_TOKEN_REJECTED : -1;
+replace || return NSS_TOKEN_REJECTED;
+suite   || tests/test_ob_portal_sign_pin.sh
+why     || #447: only a trusted 401 can be answered by reloading the credential.
+why     || A 5xx, a 403 or an answer that did not verify takes a reload and a
+why     || second round trip for the same failure, twice the timeout when the
+why     || portal is down.
+
+id      || nss-retry-needs-a-changed-token
+file    || nss/libnss_openbastion.c
+search  || rc == NSS_TOKEN_REJECTED && reload_server_token_if_changed(token)
+replace || rc == NSS_TOKEN_REJECTED
+suite   || tests/test_ob_portal_sign_pin.sh
+why     || #447: asking again with the token that was just refused is the same
+why     || request. A reload that finds the same credential -- the common case
+why     || when the token did not rotate -- must not cost the portal's timeout
+why     || twice.
 
 id      || nss-heal-uid-leaf
 file    || nss/libnss_openbastion.c

@@ -57,6 +57,9 @@
 #ifndef NSS_CONF_TRUSTED_UID
 #define NSS_CONF_TRUSTED_UID ((uid_t)0)
 #endif
+#ifndef NSS_TOKEN_TRUSTED_UID
+#define NSS_TOKEN_TRUSTED_UID ((uid_t)0)
+#endif
 
 /* Cache settings */
 /* 15 minutes: ob-heartbeat refreshes the entries of the session users every 5
@@ -556,7 +559,7 @@ static int load_server_token(nss_llng_config_t *config)
         close(fd);
         return -1;
     }
-    if (st.st_uid != 0) {
+    if (st.st_uid != NSS_TOKEN_TRUSTED_UID) {
         syslog(LOG_WARNING, "libnss_openbastion: token file %s not owned by root",
                config->server_token_file);
         close(fd);
@@ -644,6 +647,52 @@ static void maybe_reload_server_token(void)
         }
     }
     pthread_mutex_unlock(&g_init_lock);
+}
+
+/*
+ * The server token this lookup sends, copied under g_init_lock: a concurrent
+ * maybe_reload_server_token() or reload_server_token_if_changed() can free and
+ * replace g_config.server_token at any time (rotation by ob-heartbeat), so
+ * reading it directly across the curl network I/O would be a use-after-free in
+ * multi-threaded NSS consumers such as nscd.
+ */
+static char *server_token_snapshot(void)
+{
+    pthread_mutex_lock(&g_init_lock);
+    char *token = g_config.server_token ? strdup(g_config.server_token) : NULL;
+    pthread_mutex_unlock(&g_init_lock);
+    return token;
+}
+
+static void server_token_release(char **token)
+{
+    if (*token) {
+        explicit_bzero(*token, strlen(*token));
+        free(*token);
+        *token = NULL;
+    }
+}
+
+/*
+ * After a trusted 401, reload the on-disk token and tell whether it changed:
+ * asking again with the same credential is the same request, and costs the
+ * portal's timeout twice.
+ *
+ * The reload deliberately does not go through maybe_reload_server_token(): its
+ * st_mtime comparison, at one-second granularity, misses a rotation that kept
+ * the timestamp. Only an actual change earns a second round trip.
+ */
+static int reload_server_token_if_changed(const char *sent)
+{
+    int changed = 0;
+
+    pthread_mutex_lock(&g_init_lock);
+    if (g_config.server_token_file && load_server_token(&g_config) == 0 &&
+        g_config.server_token && (!sent || strcmp(g_config.server_token, sent) != 0)) {
+        changed = 1;
+    }
+    pthread_mutex_unlock(&g_init_lock);
+    return changed;
 }
 
 /*
@@ -1524,6 +1573,15 @@ static void file_cache_save_by_name_at(const struct passwd *pw, time_t stamp)
 #define NSS_BUFFER_TOO_SMALL (-2)
 
 /*
+ * The portal answered a trusted 401: the server token is stale or revoked.
+ * Distinct from -1, which also covers a transport failure, a 5xx, or an answer
+ * that did not verify -- none of which a token reload can repair. The caller
+ * reloads the credential and retries once, only if the reloaded token differs
+ * from the one that was sent.
+ */
+#define NSS_TOKEN_REJECTED (-3)
+
+/*
  * Shared body for the file loaders: given an already-read line and the
  * verified filepath (relative leaf is `leaf`, opened via dirfd), parse it,
  * enforce TTL (unlinking expired entries via unlinkat), and populate `pw`
@@ -2285,8 +2343,8 @@ static int portal_call_settings(char **secret, char **pin)
 }
 
 /* Query LLNG server for user info */
-static int query_llng_userinfo(const char *username, struct passwd *pw,
-                                char *buffer, size_t buflen)
+static int query_llng_userinfo(const char *server_token, const char *username,
+                                struct passwd *pw, char *buffer, size_t buflen)
 {
     /* The entry point refuses such a name already; keep the guarantee here
      * too, since the fallback home below is built from it. */
@@ -2294,28 +2352,12 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
         return 1;
     }
 
-    if (!g_config.portal_url) {
-        return -1;
-    }
-
-    /* Snapshot the server token under g_init_lock. A concurrent
-     * maybe_reload_server_token() can free and replace g_config.server_token at
-     * any time (rotation by ob-heartbeat), so reading it directly across the
-     * curl network I/O below would be a use-after-free in multi-threaded NSS
-     * consumers such as nscd. Copy it under the lock, release the lock before
-     * any I/O, and free the copy as soon as the header is built. portal_url is
-     * set once at init and never reloaded, so it needs no such guard. */
-    pthread_mutex_lock(&g_init_lock);
-    char *server_token = g_config.server_token ? strdup(g_config.server_token) : NULL;
-    pthread_mutex_unlock(&g_init_lock);
-    if (!server_token) {
+    if (!g_config.portal_url || !server_token) {
         return -1;
     }
 
     char *signing_secret = NULL, *cert_pin = NULL;
     if (portal_call_settings(&signing_secret, &cert_pin) != 0) {
-        explicit_bzero(server_token, strlen(server_token));
-        free(server_token);
         return -1;
     }
 
@@ -2328,8 +2370,6 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
     }
     if (ask_signed < 0 || ((ask_signed > 0 || signing_secret) && !nonce[0])) {
         ob_jws_keyset_free(keys);
-        explicit_bzero(server_token, strlen(server_token));
-        free(server_token);
         if (signing_secret) {
             explicit_bzero(signing_secret, strlen(signing_secret));
             free(signing_secret);
@@ -2341,8 +2381,6 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
     CURL *curl = curl_easy_init();
     if (!curl) {
         ob_jws_keyset_free(keys);
-        explicit_bzero(server_token, strlen(server_token));
-        free(server_token);
         if (signing_secret) {
             explicit_bzero(signing_secret, strlen(signing_secret));
             free(signing_secret);
@@ -2385,8 +2423,6 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
         if (!signature[0]) {
             /* Never unsigned: the portal reads a partial signature as malformed. */
             syslog(LOG_ERR, "libnss_openbastion: cannot sign the /pam/userinfo request");
-            explicit_bzero(server_token, strlen(server_token));
-            free(server_token);
             json_object_put(req_json);
             curl_easy_cleanup(curl);
             ob_jws_keyset_free(keys);
@@ -2394,22 +2430,17 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
         }
     }
 
-    /* Build Authorization header from the snapshot, then drop the token copy:
-     * auth_header now holds its own bytes and server_token is no longer needed.
-     *
-     * The header buffer must hold the WHOLE token: load_server_token() accepts
-     * up to 8191 bytes, and a JWT access token can easily exceed the ~490
-     * characters that used to fit here. A silently truncated Bearer value is
-     * the worst outcome - LLNG answers 401 forever, the retry-once path burns
-     * a token reload on every lookup, and nothing in the logs says why. Size
-     * the buffer for the largest token we will ever load, and still check the
-     * snprintf() return so a future overrun fails loudly instead of 401-ing. */
+    /* Build the Authorization header from the caller's snapshot. The header
+     * buffer must hold the WHOLE token: load_server_token() accepts up to 8191
+     * bytes, and a JWT access token can easily exceed the ~490 characters that
+     * used to fit here. A silently truncated Bearer value is the worst outcome
+     * - LLNG answers 401 forever, the caller reloads a token that did not
+     * change, and nothing in the logs says why. Size the buffer for the largest
+     * token we will ever load, and still check the snprintf() return so a
+     * future overrun fails loudly instead of 401-ing. */
     char auth_header[8256];
     int hdr_len = snprintf(auth_header, sizeof(auth_header),
                            "Authorization: Bearer %s", server_token);
-    explicit_bzero(server_token, strlen(server_token));
-    free(server_token);
-    server_token = NULL;
     if (hdr_len < 0 || (size_t)hdr_len >= sizeof(auth_header)) {
         syslog(LOG_ERR,
                "libnss_openbastion: server token too long for Authorization header "
@@ -2477,13 +2508,14 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
     explicit_bzero(auth_header, sizeof(auth_header));
 
     /* Return convention: 0 = found, 1 = authoritatively not found (HTTP 200
-     * with found=false), -1 = transient/unavailable (network error, 401/403
-     * from a stale token, 5xx, unparseable, an answer that is not signed as
-     * response_signing requires), NSS_BUFFER_TOO_SMALL = the caller's buffer
-     * cannot hold the entry. Only an authoritative not-found may be
-     * negatively cached; -1 must NOT poison the cache and lets the caller
-     * reload the token and retry; the buffer case costs neither a reload nor
-     * a round trip, the caller only has to ask again with more room. */
+     * with found=false), -1 = transient/unavailable (network error, 5xx,
+     * unparseable, an answer that is not signed as response_signing requires),
+     * NSS_TOKEN_REJECTED = a trusted 401 (the caller reloads the credential
+     * and retries only if it changed), NSS_BUFFER_TOO_SMALL = the caller's
+     * buffer cannot hold the entry. Only an authoritative not-found may be
+     * negatively cached; none of the failures may poison the cache, and the
+     * buffer case costs neither a reload nor a round trip, the caller only has
+     * to ask again with more room. */
     struct json_object *json = NULL;
     int anonymous = 0;
     if (res == CURLE_OK && response.data) {
@@ -2499,10 +2531,11 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
 
     if (!json) return -1;
     if (http_code != 200) {
-        /* 401/403 = stale/invalid token, 5xx = server, 404/other = unexpected:
-         * all transient from NSS's point of view. */
+        /* A trusted 401 says the token is stale: reloading it can answer
+         * differently. 403, 5xx, 404 and the rest are transient without a
+         * token fix. */
         json_object_put(json);
-        return -1;
+        return http_code == 401 ? NSS_TOKEN_REJECTED : -1;
     }
 
     struct json_object *val;
@@ -2670,6 +2703,27 @@ static int query_llng_userinfo(const char *username, struct passwd *pw,
     return 0;
 }
 
+/*
+ * Query the portal, and ask once more when the answer is a trusted 401 and the
+ * reloaded credential differs from the one sent. A transient failure, a 5xx,
+ * or an answer that did not verify is the same request twice; the buffer case
+ * is a bigger buffer, not a new token.
+ */
+static int query_llng_userinfo_with_retry(const char *username, struct passwd *pw,
+                                          char *buffer, size_t buflen)
+{
+    char *token = server_token_snapshot();
+    int rc = token ? query_llng_userinfo(token, username, pw, buffer, buflen) : -1;
+
+    if (rc == NSS_TOKEN_REJECTED && reload_server_token_if_changed(token)) {
+        server_token_release(&token);
+        token = server_token_snapshot();
+        rc = token ? query_llng_userinfo(token, username, pw, buffer, buflen) : -1;
+    }
+    server_token_release(&token);
+    return rc;
+}
+
 /* Initialize module */
 static void ensure_initialized(void)
 {
@@ -2811,7 +2865,7 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
          * TTL. */
         uid_t cached_uid = result->pw_uid;
         maybe_reload_server_token();
-        int rq = query_llng_userinfo(name, result, buffer, buflen);
+        int rq = query_llng_userinfo_with_retry(name, result, buffer, buflen);
         if (rq == 0) {
             time_t now = time(NULL);
             cache_add_at(name, result, 1, now);
@@ -2855,25 +2909,15 @@ NSS_VISIBLE enum nss_status _nss_openbastion_getpwnam_r(const char *name,
      * consumer (nscd) never queries LLNG with a stale, soon-401 token. */
     maybe_reload_server_token();
 
-    /* Query LLNG server. On a transient failure (-1) the likeliest cause is a
-     * token that rotated between the reload above and the call (or a brief
-     * server hiccup): force a reload and retry once. Never negative-cache a
-     * transient failure. Retry only on -1, never on the buffer case: a buffer
-     * the caller chose too small costs neither a token reload nor a second
-     * round trip, and a -2 must not be swallowed by the retry. */
-    int qr = query_llng_userinfo(name, result, buffer, buflen);
-    if (qr == -1) {
-        pthread_mutex_lock(&g_init_lock);
-        load_server_token(&g_config);
-        pthread_mutex_unlock(&g_init_lock);
-        qr = query_llng_userinfo(name, result, buffer, buflen);
-    }
+    /* Query LLNG server, reloading the token and asking once more only on a
+     * trusted 401 whose reloaded credential differs. Never
+     * negative-cache a failure. */
+    int qr = query_llng_userinfo_with_retry(name, result, buffer, buflen);
 
-    /* Tested AFTER the retry, so the second query's answer is tested too: a
-     * 401 answered by a buffer too small for the entry must still be the NSS
-     * ERANGE/TRYAGAIN contract, not the transient UNAVAIL below. The caller
-     * has to ask again with more room, and nothing is cached -- the entry was
-     * never built. */
+    /* Whatever the wrapper asked -- once, or twice after a trusted 401 whose
+     * reloaded token differed -- qr is the last answer. Test the buffer case
+     * first: the caller has to ask again with more room, and nothing is
+     * cached, the entry was never built. */
     if (qr == NSS_BUFFER_TOO_SMALL) {
         g_in_nss_lookup = 0;
         *errnop = ERANGE;
