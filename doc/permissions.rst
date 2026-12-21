@@ -113,14 +113,33 @@ for the setup.
     apply within minutes (bounded by the :doc:`offline cache
     </offline-mode/index>` TTL).
 
-  - Offboarding: remove from the group or close the SSO account. On a
-    maximum security target those are only the first two layers: the
-    certificates are revoked — find their serials in ``/ssh/certs``, then
-    revoke them through ``/ssh/revoke`` or the ``/ssh/admin`` interface, both
-    described in :doc:`the ssh-ca plugin </llng/plugins/ssh-ca/README>` — and
-    the KRL is propagated with :doc:`ob-krl-refresh(8)
-    </references/man/ob-krl-refresh>`, the ``client_secret`` of the zone is
-    rotated, and the service accounts keep their own ``.pub`` to withdraw.
+  - Offboarding: remove from the group or close the SSO account, which
+    stops the next login. On a maximum security target that is only the
+    first layer: the user's certificates are revoked — find their serials
+    in ``/ssh/certs``, then revoke them through ``/ssh/revoke`` or the
+    ``/ssh/admin`` interface, both described in :doc:`the ssh-ca plugin
+    </llng/plugins/ssh-ca/README>` — and the KRL reaches the hosts through
+    :doc:`ob-krl-refresh(8) </references/man/ob-krl-refresh>` within 30
+    minutes, so a certificate already minted stops being accepted.
+
+The ``client_secret`` of the OIDC client is a deployment asset, not a user's: a
+host signs its token introspection with it, and an enrolment uses it. A
+departure therefore touches it only when the person leaving is the administrator
+who held it, and rotating it then is a fleet operation. Create the
+new secret on the client in the Manager, then give it to every host: the setup
+script's ``-S/--client-secret-file`` (on a re-run that repeats the first one's
+options, since it regenerates ``openbastion.conf`` and carries over only
+``sso_issuer`` and ``fingerprint_required``), the installer, or the Ansible
+role's ``ob_client_secret``. Until a host has it, the token login fails there —
+on a maximum security target that is ``sudo``, since the certificate login never
+introspects — while certificate logins and the heartbeat do not use the secret
+at all: the host keeps its refresh token and its device-id, and no backend's
+``allowed_bastions`` changes.
+
+Re-enrol a host instead only when you rebuild it rather than patch it. An
+enrolment mints a new device-id, and :doc:`ob-bastion-id(1)
+</references/man/ob-bastion-id>` prints the value every backend that lists the
+old one now has to list.
 
 Open Bastion side (per server)
 ------------------------------
