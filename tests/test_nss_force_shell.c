@@ -608,6 +608,7 @@ static void test_serving_paths(void)
     g_config.force_shell = NULL;
     free(g_config.portal_url);
     free(g_config.server_token);
+    free(g_config.server_token_file);
     free(g_config.default_shell);
     free(g_config.default_home_base);
     memset(&g_config, 0, sizeof(g_config));

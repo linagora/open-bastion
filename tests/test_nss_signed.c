@@ -195,6 +195,9 @@ static void configure_at(const char *portal_url, const char *lines,
 
     config_reset();
     load_config(&g_config);       /* -1: no token file, but every key is parsed */
+    /* load_config() may have loaded the token file a previous test left
+     * behind; this lookup has to send the fixed one. */
+    free(g_config.server_token);
     g_config.server_token = strdup("server-access-token");
     g_initialized = 1;
     cache_reset();
