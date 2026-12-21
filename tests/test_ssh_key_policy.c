@@ -806,7 +806,7 @@ TEST(check_key_rsa_size_enforced)
     policy.enabled = true;
     policy.min_rsa_bits = 2048;
 
-    /* Too small -> rejected (this is what R-S11 is about) */
+    /* Too small -> rejected by the key-type and size policy */
     ASSERT(!ssh_key_policy_check_key(&policy, "ssh-rsa", 1024, &result));
     ASSERT(result.valid == false);
     ASSERT(result.key_bits == 1024);

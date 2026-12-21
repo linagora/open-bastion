@@ -26,7 +26,7 @@
  *      finalizes the recording.
  *
  * The end-of-stream frame is what lets the sink tell a session that ended from
- * a forwarder that was killed (#287, EBIOS MT34): it is sent only after a clean
+ * a forwarder that was killed (#287): it is sent only after a clean
  * EOF on STREAM_PATH, so a SIGKILL, a crash or a read error leaves the sink
  * with a stream that stops short, which it finalizes as "aborted".
  *

@@ -213,7 +213,27 @@ module (upstream reference: `LLNG issue #3030
    * - Hashed token storage
      - R21, R25
      - LemonLDAP::NG
-     - hashed session storage (2.19.0+), see above
+     - hashed session storage (2.19.0+), see below
+
+Three recommendations of the guide cover the authorization-code flow and have no
+counterpart in the device authorization grant (RFC 8628) this enrolment uses: no
+user agent is redirected, and the grant issues no ``id_token``.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Recommendation
+     - Reference
+     - Why it does not apply
+   * - Sending ``state``
+     - R10, R12
+     - the device flow redirects no user agent
+   * - Sending ``nonce``
+     - R14, R16
+     - the device-code grant returns no ``id_token``
+   * - Verifying ``state``
+     - R22
+     - there is no ``state`` in the device flow
 
 Recommended options for the enrolment OIDC client, in the Manager under *OIDC
 → Relying Parties → pam-access → Options*:
@@ -242,6 +262,8 @@ The access and refresh tokens of every enrolled host are OIDC sessions in the po
 **Enable** ``hashedSessionStore`` (Manager: *General Parameters* > *Advanced parameters* > *Security* > *Hashed session storage*). Sessions are then stored under the SHA-256 of their identifier, so reading the store no longer yields a usable token. These are recommendations R21 and R25 of the `ANSSI guide on securing OpenID Connect <https://cyber.gouv.fr/publications/recommandations-pour-la-securisation-de-la-mise-en-oeuvre-du-protocole-openid-connect>`__. New LemonLDAP::NG 3.0 installations have it on by default; existing installations keep their own value.
 
 The Open Bastion plugins support it. Their own records (device codes, bastion vouchers, request nonces) are stored with hashing pinned off, under identifiers that are already digests, so they read the same in both modes. The device-id is derived from the session identifier, not from its storage key, so it does not change either.
+
+**Not for a SOAP proxy.** ``hashedSessionStore`` is incompatible with LLNG's *Proxy* authentication in SOAP mode: a portal whose users authenticate through a SOAP handler cannot enable it. Such a deployment keeps the unhashed store, and the protection has to come from the database, the backups and the replicas instead.
 
 **On a running deployment, convert the sessions first.** Once the setting is on, sessions stored unhashed are no longer found, the refresh tokens of enrolled hosts included. Those hosts would lose their token at the next heartbeat, and re-enrolling a host changes its device-id, i.e. a bastion's identity. In a maintenance window:
 

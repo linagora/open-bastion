@@ -361,7 +361,7 @@ Access rules are keyed by server group and hold a Perl expression:
    ``pamAccessAllowedRps``.** Left empty, ``server_group`` is whatever
    the caller puts in the request body, so any enrolled host of the
    project that is compromised can declare itself a bastion and obtain
-   a hop voucher for a user — risk R-P1, and the shipped default.
+   a hop voucher for a user — and that is the shipped default.
 
    This document used to say "leave it empty for the usual model of
    one ``client_id`` per project covering several server groups". That

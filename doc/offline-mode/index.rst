@@ -312,7 +312,7 @@ command never sees.
 
 Prefer the two mechanisms designed for the outage: a break-glass service
 account, which logs in with no portal call, and out-of-band console access.
-Both are what R-S17 prescribes for a total lockout. Under maximum security
+Both are what a total lockout calls for. Under maximum security
 the service account gets a shell but no ``sudo`` unless the ``sudo`` stack
 was edited by hand (see :ref:`service-accounts-sudo`): there, root comes
 from the console.

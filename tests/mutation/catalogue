@@ -7,9 +7,9 @@
 # the failure mode this whole file exists to make impossible.
 #
 # Why a curated catalogue rather than a generic mutation engine: what matters is
-# not that some arbitrary line change is detected, but that the checks the EBIOS
-# study credits with reducing a risk are actually exercised. Every entry here is
-# a control a risk sheet or an issue depends on.
+# not that some arbitrary line change is detected, but that the controls the
+# security reference states are actually exercised. Every entry here is a
+# control an issue or a documented security property depends on.
 #
 # Format: five ||-separated fields, one stanza per block, blank lines and #
 # comments ignored.
@@ -637,7 +637,7 @@ file    || src/ob-record-sink.c
 search  || fail("stream closed without its end-of-stream frame; finalizing as aborted");\n                status = "aborted";
 replace || status = "completed";
 suite   || tests/test_ob_record_sink.sh
-why     || #287 / EBIOS MT34: a killed forwarder was stamped "completed".
+why     || #287: a killed forwarder was stamped "completed".
 
 id      || sink-protocol-version
 file    || src/ob-record-sink.c
@@ -1234,8 +1234,8 @@ file    || src/config.c
 search  || ? config->cert_pin : NULL;
 replace || ? NULL : NULL;
 suite   || tests/test_ob_portal_sign_pin.sh
-why     || #332: cert_pin was parsed and never applied; the documentation and the
-why     || EBIOS study credit it as MITM protection even against a rogue CA.
+why     || #332: cert_pin was parsed and never applied; it is the pin, not the
+why     || chain, that refuses a rogue CA holding a valid certificate.
 
 id      || nss-userinfo-request-signed
 file    || nss/libnss_openbastion.c

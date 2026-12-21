@@ -239,7 +239,7 @@ static int pid_alive(pid_t pid)
  * recording. A zero-length frame is the END-OF-STREAM marker, which
  * ob-record-connect sends only after reading EOF from its source. Without it
  * the sink cannot tell a session that ended from a forwarder that was killed:
- * both look like EOF, and v1 stamped them both "completed" (#287, EBIOS MT34).
+ * both look like EOF, and v1 stamped them both "completed" (#287).
  * Terminal output cannot forge the marker, because everything the session
  * prints travels inside a frame's payload. */
 #define FRAME_MAX COPY_BUF
