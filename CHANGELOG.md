@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-21
 
 ### Added
 
@@ -13,7 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CE01–CE22, how to verify each on the target and what stays unprotected
   without it. The setup scripts, `ob-portal-prerequisites.txt` and
   `ob-builder`'s per-deployment `PORTAL-CHECKLIST-<role>.md` point there.
-
 - `ob-bastion-setup --enable-authorized-keys-file`: under maximum security,
   `~/.ssh/authorized_keys` comes back for the members of the
   `open-bastion-authorized-keys` group only, through a `Match Group` drop-in,
@@ -23,7 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`enable_authorized_keys_file`, off by default, refused with any other
   scenario) and passes it to the setup from the shell installer and the
   Ansible role.
-
 - Test runs can produce JUnit reports for certification:
   `tests/run-tests-junit.sh` writes `ctest.xml` for the C tests and
   `shell-tests.xml` for the `tests/test_ob_*.sh` suites, both naming the
