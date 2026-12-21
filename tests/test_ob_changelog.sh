@@ -117,20 +117,32 @@ test_heading_order() {
     fi
 }
 
-# ── 4. Unreleased exists, is first, and is not empty ────────────────────────
+# ── 4. The section in progress is [Unreleased], first, and carries entries ───
+# A tree cut for a release has none: freezing renames it to the version the
+# tag names, and the first change of the next cycle adds a new one. So the
+# first heading is either `[Unreleased]` -- then it must carry at least one
+# bullet, since an empty one is a section nobody is writing and tests 2 and 3
+# would read nothing -- or the release it was frozen into.
 test_unreleased_section() {
-    local first
+    local first bullets
     first=$(grep -m1 '^## ' "$CHANGELOG")
-    if [ "$first" != "## [Unreleased]" ]; then
-        fail "the first section is [Unreleased]" "found: $first"
+    if [ "$first" = "## [Unreleased]" ]; then
+        bullets=$(unreleased | grep -c '^- ')
+        if [ "$bullets" -gt 0 ]; then
+            pass "[Unreleased] is first and carries $bullets entries"
+        else
+            fail "[Unreleased] is first and carries entries" "no bullets found"
+        fi
         return
     fi
-    local bullets
-    bullets=$(unreleased | grep -c '^- ')
-    if [ "$bullets" -gt 0 ]; then
-        pass "[Unreleased] is first and carries $bullets entries"
+    if grep -q '^## \[Unreleased\]' "$CHANGELOG"; then
+        fail "the first section is [Unreleased]" "found first: $first"
+        return
+    fi
+    if [[ "$first" =~ ^##\ \[[0-9]+\.[0-9]+\.[0-9]+\] ]]; then
+        pass "no [Unreleased] section yet: the first is the release $first"
     else
-        fail "[Unreleased] is first and carries entries" "no bullets found"
+        fail "the first section is [Unreleased] or a release" "found: $first"
     fi
 }
 
