@@ -115,8 +115,10 @@ for the setup.
 
   - Offboarding: remove from the group or close the SSO account. On a
     maximum security target those are only the first two layers: the
-    certificates are revoked through the ``ssh-ca`` admin endpoints and the
-    KRL is propagated with :doc:`ob-krl-refresh(8)
+    certificates are revoked — find their serials in ``/ssh/certs``, then
+    revoke them through ``/ssh/revoke`` or the ``/ssh/admin`` interface, both
+    described in :doc:`the ssh-ca plugin </llng/plugins/ssh-ca/README>` — and
+    the KRL is propagated with :doc:`ob-krl-refresh(8)
     </references/man/ob-krl-refresh>`, the ``client_secret`` of the zone is
     rotated, and the service accounts keep their own ``.pub`` to withdraw.
 

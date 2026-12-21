@@ -576,9 +576,11 @@ authorizes, bounded in time, revocable — a withdrawn certificate stops working
 within 30 minutes — and a trace that leaves the host as it is produced, so that
 deleting the local copy does not delete the record. Root is trusted throughout:
 the recordings are tamper-evident against the user, not against root. These
-conditions also close the holes the product ships with: without CE03, CE06 and
-CE21, any host enrolled in the project can declare itself a bastion. Each row
-gives the check to run and what stays unprotected without it.
+conditions also close the holes the product ships with. Four of them are
+**blocking** — CE03, CE06, CE16 and CE21 — because without them any host
+enrolled in the project can declare itself a bastion and obtain a hop voucher
+for a user, or a plugin too old to enforce the mapping answers as though it
+had. Each row gives the check to run and what stays unprotected without it.
 
 The product imposes few of them and can verify almost none of them: check them
 on the target and keep the evidence.
@@ -586,14 +588,14 @@ on the target and keep the evidence.
 Most rows were written for the maximum security configuration — SSH certificates
 signed by the LLNG CA, ``sudo`` gated by an LLNG token, session recording
 fail-closed — the configuration this guide documents and the default answer of
-the :doc:`ob-builder(8) </references/man/ob-builder>` questionnaire. A deployment
+the :doc:`ob-builder(1) </references/man/ob-builder>` questionnaire. A deployment
 on one of the :doc:`other scenarios </security-scenarios/index>` inherits only
 those its layers actually use: without certificates there is no KRL (CE11,
 CE18), no CA key (CE13) and no fingerprint binding (CE09); without session
 recording, CE10 and CE14 fall away. CE03, CE21 and CE22 hold for every
 deployment, because every deployment enrols hosts with ``pam-access``.
 
-With :doc:`ob-builder(8) </references/man/ob-builder>` the portal-side items are
+With :doc:`ob-builder(1) </references/man/ob-builder>` the portal-side items are
 filtered for the deployment and written, pre-filled with its ``client_id`` and
 ``server_group``, into a ``PORTAL-CHECKLIST-<role>.md`` next to the artefacts.
 
@@ -615,7 +617,7 @@ filtered for the deployment and written, pre-filled with its ``client_id`` and
      - Same; check that ``/ssh/revoked`` (the public KRL) stays reachable, and
        keep the ``(\?|/|$)`` guard on the rule or it swallows it.
    * - CE03
-     - ``pamAccessServerGroups`` filled in
+     - **Blocking.** ``pamAccessServerGroups`` filled in
      - Manager LLNG: the ``client_id`` → ``server_group`` mapping exists. While
        it is empty, ``server_group`` is read from the request body, and **any
        host enrolled in the project can declare itself a bastion** and obtain a
@@ -629,15 +631,16 @@ filtered for the deployment and written, pre-filled with its ``client_id`` and
      - The plugin only raises an alert: without a bouncer, nothing is blocked.
        Check the chain end to end.
    * - CE06
-     - ``allowed_bastions`` set on every backend *(deployments with a bastion
-       hop)*
+     - **Blocking.** ``allowed_bastions`` set on every backend *(deployments
+       with a bastion hop)*
      - ``cat /etc/open-bastion/allowed_bastions`` non-empty on each backend, and
        no ``authpriv`` alert in the logs. An empty file accepts a voucher from
        any bastion the SSO vouched for.
    * - CE07
      - Hardening confinement enabled (``--enable-hardening``)
-     - Without it the confinement risks go back to their unmitigated likelihood
-       and impact.
+     - A session can step out of the recording: a process detached from the pty
+       (``setsid nohup … &``) survives the logout, ``at``/``cron`` run work
+       outside it, and a fork bomb saturates the host.
    * - CE08
      - ``auditd`` trace enabled (``--enable-audit-trace``)
      - Without it administrative actions on the bastion leave no kernel-level
@@ -660,9 +663,14 @@ filtered for the deployment and written, pre-filled with its ``client_id`` and
      - A dated recovery test. Fail-closed recording means no login at all if the
        recorder cannot start.
    * - CE13
-     - SSH CA private key: access to the LLNG Manager restricted and audited
-     - The key is stored in the LLNG configuration, so read access to that
-       configuration is equivalent to holding the CA.
+     - SSH CA private key: access to the LLNG Manager — or to the OpenBao
+       AppRole credential — restricted and audited
+     - With the default ``sshCaSigner = local`` the key is in the LLNG
+       configuration, so read access to that configuration is equivalent to
+       holding the CA, and every configuration backup carries it. With
+       ``sshCaSigner = openbao`` the key stays in OpenBao and the portal holds
+       an AppRole ``secret_id`` that can only sign with one role: protect that
+       file like the key itself.
    * - CE14
      - ``auditd`` logs and recordings exported to a remote collector
      - Without the export, root on the bastion can erase the trace after the
@@ -672,7 +680,7 @@ filtered for the deployment and written, pre-filled with its ``client_id`` and
        bundles not versioned
      - No plaintext ``ob_client_secret`` in a repository or a backup.
    * - CE16
-     - The four LLNG plugins at a pinned, deployed version
+     - **Blocking.** The four LLNG plugins at a pinned, deployed version
      - Pin the version at decision time, then check it on the portal. Older
        plugins enforce neither ``pamAccessServerGroups`` nor the audience
        binding.
@@ -696,8 +704,8 @@ filtered for the deployment and written, pre-filled with its ``client_id`` and
        before the plugins release that enforces it applies no key-type or size
        constraint at all.
    * - CE21
-     - ``pamAccessAllowedRps`` filled in, bastions enrolled under a ``client_id``
-       of their own
+     - **Blocking.** ``pamAccessAllowedRps`` filled in, bastions enrolled under
+       a ``client_id`` of their own
      - Manager LLNG: the list is not empty. An empty list means "no change", kept
        for upgrade compatibility, so the upstream audience binding does nothing
        at all until it is filled.

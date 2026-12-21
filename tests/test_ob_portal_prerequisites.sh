@@ -1,7 +1,7 @@
 #!/bin/bash
 # test_ob_portal_prerequisites.sh
 #
-# R-P1 is the one risk in the study whose remediation the product cannot
+# The portal-side prerequisites are the part of the answer the product cannot
 # perform and cannot verify: `pamAccessServerGroups` and `pamAccessAllowedRps`
 # are LemonLDAP::NG Manager settings, and asking the portal whether they are set
 # would need an API that publishes the project's bastions, server groups and

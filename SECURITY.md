@@ -93,6 +93,6 @@ separately:
   protection, audit
 - [Session containment hardening](doc/hardening.rst) — logind kill, process
   limits, at/cron allow-lists
-- [Security study (EBIOS RM)](doc/security/index.rst) — the full risk study,
-  including the [conditions of use](doc/security/08-dossier-homologation.rst#2-conditions-demploi)
-  the residual risk ratings depend on
+- [Conditions of employment](doc/security.rst#conditions-of-employment) — the
+  configuration the security claims rest on, with the check to run for each
+  condition and what stays unprotected without it
