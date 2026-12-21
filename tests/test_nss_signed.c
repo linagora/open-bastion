@@ -545,7 +545,28 @@ static void test_request_signing(void)
           st == NSS_STATUS_SUCCESS && pw.pw_uid == 20001 && mt_requests() == before + 1);
 
     snprintf(pam, sizeof(pam), "cert_pin = %s\n", other);
+    struct stat recorded;   /* what the lookup above recorded: nothing wrote since */
+    if (stat(test_pam_conf_path(), &recorded) != 0) {
+        perror("stat");
+        exit(1);
+    }
     write_file(test_pam_conf_path(), pam, 0600);   /* rewritten: same process */
+    /*
+     * Same inode, same size (both pins are 51 characters): the mtime is the
+     * only witness of the rewrite, and it is only as fine as the filesystem's
+     * timestamp tick. Written inside the tick of the configure_at() above, it
+     * would equal the recorded one and the module would see nothing (#502).
+     * Give it a later mtime explicitly, as a rewrite one tick later would
+     * have.
+     */
+    struct timespec later[2] = {
+        { .tv_nsec = UTIME_OMIT },
+        { .tv_sec = recorded.st_mtim.tv_sec + 1, .tv_nsec = recorded.st_mtim.tv_nsec },
+    };
+    if (utimensat(AT_FDCWD, test_pam_conf_path(), later, 0) != 0) {
+        perror("utimensat");
+        exit(1);
+    }
     cache_reset();
     before = mt_requests();
     st = lookup("dwho", &pw, buf, sizeof(buf));

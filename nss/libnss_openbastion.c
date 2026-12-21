@@ -206,7 +206,18 @@ typedef struct {
     char *cert_pin;               /* cert_pin, or NULL */
     ino_t portal_settings_ino;    /* the file they were read from */
     off_t portal_settings_size;
-    struct timespec portal_settings_mtime;  /* to the ns: a pin is fixed-size */
+    /*
+     * A pin is fixed-size, so an in-place pin change keeps inode and size:
+     * the mtime is then the only witness, kept to the ns. It is only as fine
+     * as the filesystem's timestamp tick, though: a second in-place rewrite
+     * of the same size inside the tick of the first, with a lookup between,
+     * goes unseen until the next change (#502). Accepted: no writer does
+     * that (the setup's two writes are an enrollment apart, Ansible and
+     * sed -i replace the file), and the cost is the previous pin, not an
+     * arbitrary one. A write in progress is not affected: stat() comes
+     * before the read, and after O_TRUNC the size only grows.
+     */
+    struct timespec portal_settings_mtime;
 } nss_llng_config_t;
 
 /* Cache entry */
