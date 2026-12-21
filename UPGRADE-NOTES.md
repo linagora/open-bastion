@@ -10,6 +10,8 @@ move independently, so each part below says when it applies.
 
 ## Unreleased
 
+## 0.8.0
+
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no
 longer ships `doc/security/` (the French risk study). The risk analysis is
 maintained outside this repository. What an operator needs from it is now

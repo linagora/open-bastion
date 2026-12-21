@@ -1,5 +1,5 @@
 Name:           open-bastion
-Version:        0.7.0
+Version:        0.8.0
 Release:        1%{?dist}
 Summary:        Open Bastion PAM/NSS module for SSH bastion authentication
 
@@ -366,6 +366,8 @@ if [ "$1" = "0" ]; then
 fi
 
 %changelog
+* Mon Dec 21 2026 Matthias Meulien <mmeulien@linagora.com> - 0.8.0-1
+- See https://github.com/linagora/open-bastion/blob/main/CHANGELOG.md
 * Tue Oct 20 2026 Xavier Guimard <xguimard@linagora.com> - 0.7.0-1
 - See https://github.com/linagora/open-bastion/blob/main/CHANGELOG.md
 * Mon Sep 21 2026 Xavier Guimard <xguimard@linagora.com> - 0.6.3-1
