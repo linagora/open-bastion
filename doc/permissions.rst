@@ -125,16 +125,19 @@ for the setup.
 The ``client_secret`` of the OIDC client is a deployment asset, not a user's: a
 host signs its token introspection with it, and an enrolment uses it. A
 departure therefore touches it only when the person leaving is the administrator
-who held it, and rotating it then is a fleet operation. Create the
-new secret on the client in the Manager, then give it to every host: the setup
-script's ``-S/--client-secret-file`` (on a re-run that repeats the first one's
-options, since it regenerates ``openbastion.conf`` and carries over only
-``sso_issuer`` and ``fingerprint_required``), the installer, or the Ansible
-role's ``ob_client_secret``. Until a host has it, the token login fails there —
-on a maximum security target that is ``sudo``, since the certificate login never
-introspects — while certificate logins and the heartbeat do not use the secret
-at all: the host keeps its refresh token and its device-id, and no backend's
-``allowed_bastions`` changes.
+who held it, and rotating it then is a fleet operation. LLNG holds one secret
+per RP: from the moment it is saved in the Manager, every host that has not
+received it fails its token login — on a maximum security target that is
+``sudo``, since the certificate login never introspects. Stage the push before
+saving it, so the window lasts one play. The simplest patch is the
+``client_secret`` line of ``/etc/open-bastion/openbastion.conf``; a setup re-run
+with ``-S/--client-secret-file`` also works but has to repeat the first run's
+options, since it regenerates that file and carries over only ``sso_issuer`` and
+``fingerprint_required``. The installer and the Ansible role's
+``ob_client_secret`` write the same line. The heartbeat and the on-demand
+refresh go through ``/pam/heartbeat`` without the secret, so a host keeps its
+refresh token and its device-id, and no backend's ``allowed_bastions``
+changes.
 
 Re-enrol a host instead only when you rebuild it rather than patch it. An
 enrolment mints a new device-id, and :doc:`ob-bastion-id(1)

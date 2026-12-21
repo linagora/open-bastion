@@ -669,8 +669,12 @@ filtered for the deployment and written, pre-filled with its ``client_id`` and
        configuration, so read access to that configuration is equivalent to
        holding the CA, and every configuration backup carries it. With
        ``sshCaSigner = openbao`` the key stays in OpenBao and the portal holds
-       an AppRole ``secret_id`` that can only sign with one role: protect that
-       file like the key itself.
+       an AppRole ``secret_id`` whose README policy lets it do nothing but sign
+       with one role. Protect what holds the credential: a file
+       (``sshCaOpenBaoSecretIdFile``, which the plugin warns about if others
+       can read it) like the key itself, the portal service's environment
+       (``sshCaOpenBaoSecretIdEnv``), or — with ``sshCaOpenBaoSecretId`` — the
+       LLNG configuration and its backups again.
    * - CE14
      - ``auditd`` logs and recordings exported to a remote collector
      - Without the export, root on the bastion can erase the trace after the
