@@ -407,8 +407,8 @@ want.
 ### B0. Required before 0.7.0 goes to production
 
 Until both portal settings are set, **any compromised enrolled host can pose as
-a bastion** on `/pam/authorize` and obtain hop vouchers (risk R-P1). This is the
-default.
+a bastion** on `/pam/authorize` and obtain hop vouchers (CE03, CE21). This is
+the default.
 
 1. **`pamAccessServerGroups`**: the authoritative `client_id → server_group`
    mapping.
@@ -423,8 +423,9 @@ And on the hosts:
 
 Hosts cannot check 1 and 2. The setup scripts and `ob-post-upgrade` print this
 list on every run, and `ob-builder` writes a pre-filled `PORTAL-CHECKLIST.md`;
-checking it is up to you. Details: `doc/security/09-portail-llng.rst` (R-P1)
-and `doc/security/08-dossier-homologation.rst` (CE03, CE06, CE16, CE21).
+checking it is up to you. Details:
+[Conditions of employment](doc/security.rst#conditions-of-employment)
+(CE03, CE06, CE16, CE21).
 
 ### B1. Upgrade Open Bastion everywhere first
 
