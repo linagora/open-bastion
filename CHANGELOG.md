@@ -13,11 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   <https://linagora.github.io/open-bastion/doc/>, next to the package
   repository. The pages are built from the tagged commit, so a backport
   tag republishes that branch's manual under the same URL, as it
-  republishes the packages. The architecture diagrams are SVG files stored in
-  `doc/diagrams/`, rendered by `scripts/render-mermaid-diagrams` from the
-  mermaid source in the pages: the site and the `open-bastion-doc` package
-  ship the same figures, neither build needs a browser, and no page loads a
-  script from a third-party CDN.
+  republishes the packages. No page loads a script from a third-party CDN.
 
 ## [0.8.0] - 2026-12-21
 

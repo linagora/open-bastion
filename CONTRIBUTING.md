@@ -92,6 +92,13 @@ cmake -S . -B build-desktop -DINSTALL_DESKTOP=ON && cmake --build build-desktop 
   document command line options. The troff man pages the packages install
   are generated from those documents by the build (`-DBUILD_MAN=ON`), never
   edited directly.
+- Figures are stored SVG files under `doc/diagrams/`, named after the
+  SHA-1 of the `.. mermaid::` block they render, so neither the site nor
+  the `open-bastion-doc` package needs a browser. The build stops and
+  names the command when a block has no such file.
+- After editing a diagram, run `scripts/render-mermaid-diagrams`, commit
+  the new SVG and `git rm` the old one: the script reports it as an
+  orphan and never deletes it.
 
 ## Specific files
 
