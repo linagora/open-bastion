@@ -670,15 +670,23 @@ static void server_token_release(char **token)
  * The reload deliberately does not go through maybe_reload_server_token(): its
  * st_mtime comparison, at one-second granularity, misses a rotation that kept
  * the timestamp. Only an actual change earns a second round trip.
+ *
+ * What counts is the token in memory after the reload, not what this call
+ * managed to read: a file caught mid-rewrite keeps the previous token, which
+ * may be one another thread adopted while this query was in flight -- and that
+ * is a different credential from the one the portal just refused.
  */
 static int reload_server_token_if_changed(const char *sent)
 {
     int changed = 0;
 
     pthread_mutex_lock(&g_init_lock);
-    if (g_config.server_token_file && load_server_token(&g_config) == 0 &&
-        g_config.server_token && (!sent || strcmp(g_config.server_token, sent) != 0)) {
-        changed = 1;
+    if (g_config.server_token_file) {
+        load_server_token(&g_config);   /* failure keeps what is in memory */
+        if (g_config.server_token &&
+            (!sent || strcmp(g_config.server_token, sent) != 0)) {
+            changed = 1;
+        }
     }
     pthread_mutex_unlock(&g_init_lock);
     return changed;
