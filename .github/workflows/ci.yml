@@ -508,6 +508,9 @@ jobs:
       run: |
         sphinx-build -W --keep-going -b html doc build/doc/html
 
+    - name: The pages load nothing from another host
+      run: bash tests/test_ob_doc_no_external_assets.sh build/doc/html
+
     # The same doc the open-bastion-doc package ships, through the path that
     # fills it: debian/rules configures with -DBUILD_DOC=ON and installs what
     # this target produces.

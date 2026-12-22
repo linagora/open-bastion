@@ -287,13 +287,17 @@ jobs:
           if-no-files-found: warn
 
   # The HTML manual, published next to the package repository so it has a
-  # stable URL (https://linagora.github.io/open-bastion/doc/). Built from the
-  # same sources and with the same Sphinx invocation as the open-bastion-doc
-  # package; -W turns a broken reference or a page missing from every toctree
-  # into a failure here rather than a dead link on the site.
+  # stable URL (https://linagora.github.io/open-bastion/doc/). The URL is
+  # stable, the content is the tagged commit's: a backport tag republishes
+  # that branch's manual there, as it republishes the packages. Built from
+  # the same sources as the open-bastion-doc package, with -W on top: a
+  # broken reference or a page missing from every toctree fails here rather
+  # than shipping a dead link. The runner is pinned because the Sphinx
+  # version comes from the image: a newer one must not fail a release with
+  # warnings the documentation did not introduce.
   docs:
     name: Documentation (HTML)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
 
@@ -311,13 +315,17 @@ jobs:
 
       - name: Build the HTML documentation
         run: |
-          # Same invocation as the CMake `doc` target: the pickled environment
+          # Sources and -d as the CMake `doc` target; -W --keep-going are this
+          # job's, so a warning fails the release. The pickled environment
           # goes to build/doc/doctrees, not into the site.
           sphinx-build -W --keep-going -b html -d build/doc/doctrees doc build/doc/html
           # Sphinx's per-page source copies and .buildinfo are build
           # artefacts, not content: the package does not ship them either.
-          rm -rf build/doc/html/_sources build/doc/html/.doctrees build/doc/html/.buildinfo
+          rm -rf build/doc/html/_sources build/doc/html/.buildinfo
           test -f build/doc/html/index.html
+
+      - name: The pages load nothing from another host
+        run: bash tests/test_ob_doc_no_external_assets.sh build/doc/html
 
       - name: Upload documentation
         uses: actions/upload-artifact@v7
@@ -806,14 +814,9 @@ jobs:
 
       - name: The site carries the documentation
         run: |
-          # upload-artifact keeps the tree relative to the least common
-          # ancestor of the uploaded path; for a single directory that is the
-          # directory itself, so the pages land in repo/doc/. Accept the
-          # nested shape too rather than fail the release over it.
-          if [ ! -f repo/doc/index.html ] && [ -f repo/doc/html/index.html ]; then
-            cp -a repo/doc/html/. repo/doc/
-            rm -rf repo/doc/html
-          fi
+          # upload-artifact uploads a single directory's contents at the root
+          # of the artifact, so download-artifact puts the pages straight in
+          # repo/doc/.
           # The pages are served at /open-bastion/doc/, and the landing page
           # links there: a missing index or asset tree is a 404, not a site.
           test -f repo/doc/index.html
