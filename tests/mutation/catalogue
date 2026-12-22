@@ -908,6 +908,16 @@ why     || request. A reload that finds the same credential -- the common case
 why     || when the token did not rotate -- must not cost the portal's timeout
 why     || twice.
 
+id      || nss-rejects-only-a-verified-401
+file    || nss/libnss_openbastion.c
+search  || if (!json) return -1;
+replace || if (!json) return http_code == 401 ? NSS_TOKEN_REJECTED : -1;
+suite   || tests/test_ob_portal_sign_pin.sh
+why     || #447: an answer that did not verify -- unsigned, wrong key, tampered
+why     || -- is not the portal saying the credential is stale. Treating its
+why     || 401 as trusted reloads the token and asks again on the word of
+why     || whoever sent the bytes.
+
 id      || nss-heal-uid-leaf
 file    || nss/libnss_openbastion.c
 search  || file_cache_heal_uid(name, result->pw_uid);

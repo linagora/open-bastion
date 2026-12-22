@@ -194,7 +194,7 @@ static void configure_at(const char *portal_url, const char *lines,
     write_file(test_conf_path(), conf, 0644);
 
     config_reset();
-    load_config(&g_config);       /* -1: no token file, but every key is parsed */
+    load_config(&g_config);       /* every key is parsed; a token file may load */
     /* load_config() may have loaded the token file a previous test left
      * behind; this lookup has to send the fixed one. */
     free(g_config.server_token);
@@ -647,12 +647,16 @@ static void test_token_retry(void)
           lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
           && mp_get_seen().requests == 1);
 
-    forget_token();
+    /* The file may hold a different token -- the rotated one written by the
+     * checks above -- and the answer below is unsigned, so it has to be the
+     * verification that blocks the retry, not the absence of something to
+     * reload. */
+    write_token("rotated-access-token");
     configure(conf_lines("required", g_jwks, 1));
     a = plain_answer(NOUSER);
     a.status = 401;
     mp_set(&a);
-    check("an unsigned 401: one request, unavailable",
+    check("an unsigned 401 with a token to reload: one request, unavailable",
           lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
           && mp_get_seen().requests == 1);
 
