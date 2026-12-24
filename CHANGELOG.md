@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository. The pages are built from the tagged commit, so a backport
   tag republishes that branch's manual under the same URL, as it
   republishes the packages. No page loads a script from a third-party CDN.
+### Fixed
+
+- `libnss_openbastion` reloads the server token, and asks the portal again,
+  only when the answer is a trusted 401 (the portal says the credential is no
+  longer accepted) and the reloaded token differs from the one sent. A portal
+  outage no longer waits two `timeout` per lookup, and a 5xx or an answer that
+  did not verify is not retried with a stale credential (#447).
 
 ## [0.8.0] - 2026-12-21
 

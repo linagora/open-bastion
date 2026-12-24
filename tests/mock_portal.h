@@ -79,6 +79,9 @@ static struct {
     pthread_t thread;
     pthread_mutex_t lock;
     mp_answer_t answer;
+    mp_answer_t answer_next;   /* served once `answer_left` reaches 0 */
+    int answer_left;           /* requests the sequence still answers with `answer` */
+    int answer_seq;            /* 1 when a sequence is set */
     mp_seen_t seen;
     char *last;               /* last full HTTP answer, for MP_REPLAY */
     size_t last_len;
@@ -200,6 +203,13 @@ static void mp_serve(int c)
     snprintf(s->body, sizeof(s->body), "%s", body);
 
     const mp_answer_t *a = &mp.answer;
+    if (mp.answer_seq) {
+        if (mp.answer_left > 0) {
+            mp.answer_left--;
+        } else {
+            a = &mp.answer_next;
+        }
+    }
     int status = a->status ? a->status : 200;
     char *out = NULL;
     size_t outlen = 0;
@@ -294,6 +304,26 @@ static void mp_set(const mp_answer_t *answer)
 {
     pthread_mutex_lock(&mp.lock);
     mp.answer = *answer;
+    mp.answer_next = *answer;
+    mp.answer_left = 0;
+    mp.answer_seq = 0;
+    memset(&mp.seen, 0, sizeof(mp.seen));
+    pthread_mutex_unlock(&mp.lock);
+}
+
+/*
+ * Answer the next `first_uses` requests with `first`, every later one with
+ * `rest`. One lookup asks twice when a trusted 401 earns a token reload, and
+ * the retry must be answered with a different answer to be served.
+ */
+static void mp_set_sequence(const mp_answer_t *first, int first_uses,
+                            const mp_answer_t *rest)
+{
+    pthread_mutex_lock(&mp.lock);
+    mp.answer = *first;
+    mp.answer_next = *rest;
+    mp.answer_left = first_uses;
+    mp.answer_seq = 1;
     memset(&mp.seen, 0, sizeof(mp.seen));
     pthread_mutex_unlock(&mp.lock);
 }

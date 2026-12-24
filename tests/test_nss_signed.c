@@ -47,6 +47,7 @@ const char *test_pam_conf_path(void);
 #define CACHE_TRUSTED_UID    (getuid())
 #define NSS_OB_CONF          test_conf_path()
 #define NSS_CONF_TRUSTED_UID (getuid())
+#define NSS_TOKEN_TRUSTED_UID (getuid())
 #define NSS_OB_PAM_CONF      test_pam_conf_path()
 
 #include "../nss/libnss_openbastion.c"
@@ -193,7 +194,10 @@ static void configure_at(const char *portal_url, const char *lines,
     write_file(test_conf_path(), conf, 0644);
 
     config_reset();
-    load_config(&g_config);       /* -1: no token file, but every key is parsed */
+    load_config(&g_config);       /* every key is parsed; a token file may load */
+    /* load_config() may have loaded the token file a previous test left
+     * behind; this lookup has to send the fixed one. */
+    free(g_config.server_token);
     g_config.server_token = strdup("server-access-token");
     g_initialized = 1;
     cache_reset();
@@ -545,7 +549,28 @@ static void test_request_signing(void)
           st == NSS_STATUS_SUCCESS && pw.pw_uid == 20001 && mt_requests() == before + 1);
 
     snprintf(pam, sizeof(pam), "cert_pin = %s\n", other);
+    struct stat recorded;   /* what the lookup above recorded: nothing wrote since */
+    if (stat(test_pam_conf_path(), &recorded) != 0) {
+        perror("stat");
+        exit(1);
+    }
     write_file(test_pam_conf_path(), pam, 0600);   /* rewritten: same process */
+    /*
+     * Same inode, same size (both pins are 51 characters): the mtime is the
+     * only witness of the rewrite, and it is only as fine as the filesystem's
+     * timestamp tick. Written inside the tick of the configure_at() above, it
+     * would equal the recorded one and the module would see nothing (#502).
+     * Give it a later mtime explicitly, as a rewrite one tick later would
+     * have.
+     */
+    struct timespec later[2] = {
+        { .tv_nsec = UTIME_OMIT },
+        { .tv_sec = recorded.st_mtim.tv_sec + 1, .tv_nsec = recorded.st_mtim.tv_nsec },
+    };
+    if (utimensat(AT_FDCWD, test_pam_conf_path(), later, 0) != 0) {
+        perror("utimensat");
+        exit(1);
+    }
     cache_reset();
     before = mt_requests();
     st = lookup("dwho", &pw, buf, sizeof(buf));
@@ -559,6 +584,100 @@ static void test_request_signing(void)
           st == NSS_STATUS_UNAVAIL && mt_requests() == before
           && !in_memory("dwho") && !on_disk("dwho", 20001));
     mt_stop();
+}
+
+/* The token file load_server_token() reads; NSS_TOKEN_TRUSTED_UID is this
+ * test's uid, root in the shipped module. */
+static void write_token(const char *token)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%s/server_token.json", base());
+    write_file(path, token, 0600);
+}
+
+static void forget_token(void)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%s/server_token.json", base());
+    unlink(path);
+}
+
+/*
+ * A trusted 401 reloads the server token and asks once more only if the
+ * reloaded credential differs. A reload that finds the same token, a
+ * 5xx, and an answer that did not verify are one round trip each; the retry of
+ * a rotated token is answered.
+ */
+static void test_token_retry(void)
+{
+    struct passwd pw;
+    char buf[4096];
+    mp_answer_t a, ok;
+
+    printf("a trusted 401 and the server token:\n");
+
+    write_token("server-access-token");
+    configure(conf_lines("off", NULL, 0));
+    a = plain_answer(NOUSER);
+    a.status = 401;
+    mp_set(&a);
+    check("same token on disk: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    write_token("rotated-access-token");
+    configure(conf_lines("off", NULL, 0));
+    a = plain_answer(NOUSER);
+    a.status = 401;
+    ok = plain_answer(DWHO);
+    mp_set_sequence(&a, 1, &ok);
+    check("a rotated token: asked again and served",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_SUCCESS
+          && pw.pw_uid == 20001 && mp_get_seen().requests == 2);
+    check("  ... the reloaded token is adopted",
+          g_config.server_token && strcmp(g_config.server_token,
+                                          "rotated-access-token") == 0);
+
+    write_token("rotated-access-token");
+    configure(conf_lines("off", NULL, 0));
+    a = plain_answer(NOUSER);
+    a.status = 500;
+    mp_set(&a);
+    check("a 5xx with a token to reload: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    /* The file may hold a different token -- the rotated one written by the
+     * checks above -- and the answer below is unsigned, so it has to be the
+     * verification that blocks the retry, not the absence of something to
+     * reload. */
+    write_token("rotated-access-token");
+    configure(conf_lines("required", g_jwks, 1));
+    a = plain_answer(NOUSER);
+    a.status = 401;
+    mp_set(&a);
+    check("an unsigned 401 with a token to reload: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    write_token("server-access-token");
+    configure(conf_lines("required", g_jwks, 1));
+    a = signed_answer(NOUSER);
+    a.status = 401;
+    mp_set(&a);
+    check("a verified 401 with the same token: one request, unavailable",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_UNAVAIL
+          && mp_get_seen().requests == 1);
+
+    write_token("rotated-access-token");
+    configure(conf_lines("required", g_jwks, 1));
+    a = signed_answer(NOUSER);
+    a.status = 401;
+    ok = signed_answer(DWHO);
+    mp_set_sequence(&a, 1, &ok);
+    check("a verified 401 with a rotated token: asked again and served",
+          lookup("dwho", &pw, buf, sizeof(buf)) == NSS_STATUS_SUCCESS
+          && pw.pw_uid == 20001 && mp_get_seen().requests == 2);
 }
 
 /*
@@ -614,6 +733,8 @@ int main(void)
     test_prefer_off();
     printf("\n");
     test_request_signing();
+    printf("\n");
+    test_token_retry();
     printf("\n");
     test_invalid_name_never_yields_a_home();
 

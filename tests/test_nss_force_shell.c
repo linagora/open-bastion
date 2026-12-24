@@ -45,6 +45,7 @@ const char *test_pam_conf_path(void);
 #define CACHE_TRUSTED_UID    (getuid())
 #define NSS_OB_CONF          test_conf_path()
 #define NSS_CONF_TRUSTED_UID (getuid())
+#define NSS_TOKEN_TRUSTED_UID (getuid())
 #define NSS_OB_PAM_CONF      test_pam_conf_path()
 
 #include "../nss/libnss_openbastion.c"
@@ -139,6 +140,29 @@ static void write_file(const char *path, const char *content, mode_t mode)
         exit(1);
     }
     fclose(f);
+}
+
+/*
+ * The token on disk differs from the one the module loaded: a trusted 401
+ * reloads it and asks again only then, so the 401 cases below need a
+ * credential that actually changed. The file's mtime is adopted too, or
+ * maybe_reload_server_token() would reload before the query and the 401 would
+ * find the same token.
+ */
+static void arm_token_rotation(void)
+{
+    char path[256];
+    struct stat st;
+
+    snprintf(path, sizeof(path), "%s/server_token.json", base());
+    write_file(path, "rotated-token", 0600);
+    free(g_config.server_token_file);
+    g_config.server_token_file = strdup(path);
+    free(g_config.server_token);
+    g_config.server_token = strdup("test-token");
+    if (stat(path, &st) == 0) {
+        g_config.server_token_mtime = st.st_mtime;
+    }
 }
 
 /* ── 1. The key is read, and an unusable value is not "no forcing" ─────── */
@@ -535,6 +559,7 @@ static void test_serving_paths(void)
      */
     printf("A 401, then a buffer too small for the entry (#430):\n");
     cache_reset();
+    arm_token_rotation();
     port = start_portal_ex(answer, 0, 1);
     snprintf(url, sizeof(url), "http://127.0.0.1:%d", port);
     free(g_config.portal_url);
@@ -547,6 +572,7 @@ static void test_serving_paths(void)
     stop_portal();
 
     cache_reset();
+    arm_token_rotation();
     port = start_portal_ex(answer, 0, 1);
     snprintf(url, sizeof(url), "http://127.0.0.1:%d", port);
     free(g_config.portal_url);
@@ -582,6 +608,7 @@ static void test_serving_paths(void)
     g_config.force_shell = NULL;
     free(g_config.portal_url);
     free(g_config.server_token);
+    free(g_config.server_token_file);
     free(g_config.default_shell);
     free(g_config.default_home_base);
     memset(&g_config, 0, sizeof(g_config));
