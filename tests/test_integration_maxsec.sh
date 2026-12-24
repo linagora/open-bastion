@@ -68,7 +68,9 @@ TEST_KEY="/tmp/test_integration_key"
 SVC_KEY="/tmp/test_integration_svc_key"
 
 # Test configuration
-PORTAL_URL="http://localhost:80"
+# No ":80": the introspection test signs assertions addressed to this URL, and
+# LLNG >= 2.24 compares it as text with its own `portal`.
+PORTAL_URL="http://localhost"
 TEST_USER="dwho"
 TEST_PASSWORD="dwho"
 CLIENT_ID="pam-access"

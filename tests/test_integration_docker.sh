@@ -66,7 +66,9 @@ COOKIE_FILE="/tmp/llng-test-cookies"
 TEST_KEY="/tmp/test_integration_key"
 
 # Test configuration
-PORTAL_URL="http://localhost:80"
+# No ":80": the introspection test signs assertions addressed to this URL, and
+# LLNG >= 2.24 compares it as text with its own `portal`.
+PORTAL_URL="http://localhost"
 TEST_USER="dwho"
 TEST_PASSWORD="dwho"
 CLIENT_ID="pam-access"
@@ -1084,7 +1086,7 @@ EOF
     log_verbose "Device user_code: $user_code"
 
     # The container reports portal_url=http://sso:8080 (its own network view),
-    # but our host sees the portal at http://localhost:80. Use the host view.
+    # but our host sees the portal at http://localhost. Use the host view.
     local cookie_jar
     cookie_jar=$(mktemp)
     local verify_page

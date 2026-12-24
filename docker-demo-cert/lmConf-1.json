@@ -60,6 +60,7 @@
   "restSessionServer": 1,
 
   "issuerDBOpenIDConnectActivation": 1,
+  "oidcServiceMetaDataIssuer": "http://sso:8080",
   "oidcServiceMetaDataAuthorizeURI": "authorize",
   "oidcServiceMetaDataTokenURI": "token",
   "oidcServiceMetaDataUserInfoURI": "userinfo",
