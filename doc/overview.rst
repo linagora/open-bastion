@@ -13,18 +13,50 @@ In this scenario there are two human participants:
 * The **end user** who connects to a backend using SSH and executes
   commands as another user with ``sudo``.
 
-  .. figure:: user-context.png
-     :figwidth: 100%
-     :align: center
-     :alt: Open Bastion user context
+  .. mermaid::
+
+     flowchart LR
+         subgraph External["EXTERNAL NETWORK"]
+             user["User"]
+         end
+
+         subgraph Platform["PLATFORM"]
+             bastion["Bastion"]
+             subgraph Authority["CENTRAL AUTHORITY"]
+                 llng["LemonLDAP::NG"]
+             end
+             subgraph Protected["PROTECTED ZONE"]
+                 backend["Backend"]
+             end
+         end
+
+         user -->|"connects [SSH]"| bastion
+         user -->|"requests access token,<br/>or has their SSH key signed [HTTP]"| llng
+         bastion -->|"requests [HTTP]"| llng
+         bastion -->|"connects user (as a hop) [SSH]"| backend
 
 * The **administrator** who is responsible of Open Bastion deployment,
   the bastion and backends enrollment and access rules configuration.
 
-  .. figure:: administrator-context.png
-     :figwidth: 100%
-     :align: center
-     :alt: Open Bastion administrator context
+  .. mermaid::
+
+     flowchart TB
+         admin["Administrator"]
+
+         subgraph Platform["PLATFORM"]
+             bastion["Bastion"]
+             subgraph Authority["CENTRAL AUTHORITY"]
+                 llng["LemonLDAP::NG"]
+             end
+             subgraph Protected["PROTECTED ZONE"]
+                 backend["Backend"]
+             end
+         end
+
+         admin -.->|"Deploy & configure<br/>Open Bastion"| bastion
+         admin -.->|"Deploy & configure<br/>Open Bastion"| backend
+         admin -.->|"Deploy Open Bastion LLNG plugins,<br/>enroll backend,<br/>manage identities and access policies"| llng
+         bastion -->|"requests [HTTP]"| llng
 
 
 .. note::

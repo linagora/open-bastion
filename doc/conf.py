@@ -2,6 +2,7 @@
 #
 # Build it with `sphinx-build -W -b html doc <outdir>`, or through CMake with
 # -DBUILD_DOC=ON. Every page is in English.
+import hashlib
 import importlib.util
 import os
 import re
@@ -49,13 +50,15 @@ def _installed(module):
         return False
 
 
-# sphinxcontrib-mermaid is not in every distribution we build on, so it is not
-# a build-dependency. Without it the diagrams stay readable as their source --
-# what every renderer but GitHub showed of the Markdown originals -- and
-# setup() below keeps the directive defined, so no document has to know which
-# of the two is installed.
-_mermaid = _installed("sphinxcontrib.mermaid")
-extensions = ["sphinxcontrib.mermaid"] if _mermaid else []
+# The diagrams are mermaid source inside the pages, and SVG files under
+# doc/diagrams/ named after the SHA-1 of that source. scripts/render-mermaid-
+# diagrams produces them; the `mermaid` directive in setup() points the HTML
+# build at the file. The stored SVG is therefore what the site and the
+# open-bastion-doc package both show, and neither build needs Node or a
+# browser -- the renders happen when a diagram is edited, not when the
+# documentation is built. A block edited without re-running the script hashes
+# to a file that is not there, and the build stops with the command to run.
+extensions = []
 
 # The four LLNG plugins document themselves in Markdown, in the README of
 # each under llng/plugins/. The pages under llng/ here include those files as
@@ -241,14 +244,18 @@ def setup(app):
     app.connect("doctree-resolved", _drop_reference_targets)
     app.connect("build-finished", _append_man_name_aliases)
 
-    if _mermaid:
-        return
-
     from docutils import nodes
-    from docutils.parsers.rst import Directive
+    from sphinx.util.docutils import SphinxDirective
 
-    class MermaidFallback(Directive):
-        """`.. mermaid::` as a literal block, for builds without the extension."""
+    class Mermaid(SphinxDirective):
+        """`.. mermaid::` as the SVG stored for that exact source.
+
+        The HTML build gets an image; the man and texinfo builders have no
+        place for one and keep the source as a literal block. The name is the
+        SHA-1 of the block, the same one scripts/render-mermaid-diagrams
+        writes, so editing a diagram makes this look for a file that does not
+        exist until the script runs again.
+        """
 
         has_content = True
         optional_arguments = 1
@@ -256,9 +263,21 @@ def setup(app):
         option_spec = {}
 
         def run(self):
-            text = "\n".join(self.content)
-            node = nodes.literal_block(text, text)
-            node["language"] = "text"
+            code = "\n".join(self.content)
+
+            if self.env.app.builder.name != "html":
+                node = nodes.literal_block(code, code)
+                node["language"] = "text"
+                return [node]
+
+            name = hashlib.sha1(code.encode("utf-8")).hexdigest() + ".svg"
+            if not os.path.exists(os.path.join(HERE, "diagrams", name)):
+                raise self.error(
+                    "no doc/diagrams/%s for this diagram: run "
+                    "scripts/render-mermaid-diagrams" % name)
+
+            node = nodes.image(uri="/diagrams/" + name, alt="")
+            node["width"] = "100%"
             return [node]
 
-    app.add_directive("mermaid", MermaidFallback)
+    app.add_directive("mermaid", Mermaid)

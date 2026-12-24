@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The HTML documentation is published with the Pages site, at
+  <https://linagora.github.io/open-bastion/doc/>, next to the package
+  repository. The pages are built from the tagged commit, so a backport
+  tag republishes that branch's manual under the same URL, as it
+  republishes the packages. No page loads a script from a third-party CDN.
 ### Fixed
 
 - `libnss_openbastion` reloads the server token, and asks the portal again,
