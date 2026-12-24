@@ -132,7 +132,8 @@ both.
 
 ## Logging and audit
 
-The plugin never logs a user code in cleartext, and never stores one. The
+The plugin never logs a user code that can still be approved, and never stores
+one in cleartext. The
 lookup record is addressed by `hmac_sha256_hex(user_code, key)` — keyed with
 the portal secret, because a bare digest of an 8-character code over a
 20-character alphabet is invertible in seconds by anyone who can list session

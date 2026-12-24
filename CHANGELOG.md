@@ -36,8 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   upgrade. Neither was checked at all. See UPGRADE-NOTES.
 - The `oidc-device-authorization` plugin wrote a `user_code` that could still be
   approved, in cleartext, in the `ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit
-  record and in its CrowdSec alerts. The record now carries `user_code_hash`,
-  and the alert no code.
+  record. It now carries `user_code_hash`. The CrowdSec alert for an invalid
+  code quoted what was submitted, possibly a valid code with a typo; it no
+  longer does.
 
 ## [0.8.0] - 2026-12-21
 
