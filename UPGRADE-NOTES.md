@@ -10,6 +10,31 @@ move independently, so each part below says when it applies.
 
 ## Unreleased
 
+**LemonLDAP::NG 2.24 and the portal URL.** Before upgrading the portal to
+2.24, check the `portal_url` of your hosts against the portal's `portal`
+parameter and its issuer (`oidcServiceMetaDataIssuer`). 2.24 refuses a client
+assertion whose audience is under neither of them: a host whose `portal_url`
+matches neither gets `invalid_client` wherever it sends one. The comparison
+ignores a trailing slash and is textual otherwise: an explicit `:443` is a
+difference. Only hosts with a `client_secret` send assertions, in three places:
+
+- enrolment (`ob-enroll`);
+- token revocation at decommissioning (`ob-uninstall`);
+- Desktop SSO token introspection (`oauth2_token_auth`). Here `portal_url` must
+  also have no trailing slash, or the audience gets a double one.
+
+To read the issuer:
+
+```bash
+curl -s <portal_url>/.well-known/openid-configuration | jq -r .issuer
+```
+
+`ob-builder` now warns when `portal_url` is not that issuer, a trailing slash
+aside, and stops if the artefacts would check signed answers. That includes the default,
+`response_signing: prefer`, even if the portal does not sign its answers yet:
+the hosts would refuse them all the day it does. Align the two URLs, or build
+with `--response-signing off`, which does not prevent `invalid_client`.
+
 ## 0.8.0
 
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no

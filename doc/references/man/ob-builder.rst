@@ -210,6 +210,18 @@ build summary and ``PORTAL-CHECKLIST*.md`` print. Anyone can reproduce
 it with ``curl --tlsv1.3 -s '<portal>/oauth2/jwks?client_id=<client_id>' | jq -S
 -c . | sha256sum``.
 
+``portal_url`` should be the issuer the portal announces in its discovery
+document (trailing slashes ignored, anything else counts): the hosts expect
+it as the ``iss`` of signed answers, and LemonLDAP::NG 2.24 or later refuses a
+client assertion whose audience is under neither its issuer nor its
+``portal`` setting. When they differ, the builder warns. It stops if, in
+addition, ``response_signing`` is not ``off`` and a JWKS was fetched, since the
+hosts would refuse every signed answer. If the issuer is meant to differ, build
+with ``--response-signing off``, then set ``sso_issuer`` and
+``response_signing`` on the hosts by hand, in ``openbastion.conf`` and
+``nss_openbastion.conf``. Check both again after any re-run: replaying the
+artefact puts ``response_signing`` back to ``off``.
+
 The shell installer embeds the JWKS and its SHA-256: it checks the
 SHA-256 before writing ``/var/lib/open-bastion/jwks/sso-jwks.json`` (root:root
 0644), then passes ``--sso-jwks`` and ``--sso-jwks-sha256`` to the setup

@@ -1212,7 +1212,7 @@ REVOKE_CODE=""
 # The tokens and the client secret never reach a command line (/proc is
 # world-readable): printf is a builtin, the rest goes through pipes. The
 # secret is never sent: a confidential client uses a client_secret_jwt
-# assertion (aud = the token endpoint; LLNG only checks aud is present).
+# assertion (aud = the token endpoint, which LLNG >= 2.24 compares with its own).
 # LLNG reads token_hint, RFC 7009 says token_type_hint. The portal answers
 # 200 even for a token it does not know.
 REVOKE_OK=0
