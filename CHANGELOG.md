@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository. The pages are built from the tagged commit, so a backport
   tag republishes that branch's manual under the same URL, as it
   republishes the packages. No page loads a script from a third-party CDN.
+- `ob-builder` compares `portal_url` with the issuer the portal announces. A
+  difference is reported, and stops the build when the artefacts would check
+  signed answers, which the hosts would then all refuse (#505).
 
 ### Fixed
 

@@ -2119,6 +2119,38 @@ fetch_sso_assets() {
     while IFS= read -r cid; do
         fetch_role_jwks "$cid"
     done < <(planned_client_ids)
+
+    check_sso_issuer
+}
+
+# portal_url must be the issuer the portal announces (#505): the hosts expect
+# it as `iss` of signed answers (sso_issuer defaults to portal_url), and LLNG
+# >= 2.24 checks the audience of client assertions, which are built on
+# portal_url, against its issuer and its `portal` setting. Discovery does not
+# reveal `portal`, so only signed answers can stop the build.
+check_sso_issuer() {
+    [ -n "$SSO_ISSUER" ] || return 0
+    sso_issuer_matches "$SSO_ISSUER" "$PORTAL_URL" && return 0
+
+    log_warn "portal_url is $PORTAL_URL but the portal announces issuer $SSO_ISSUER."
+    log_warn "LemonLDAP::NG >= 2.24 refuses (invalid_client) a client assertion whose"
+    log_warn "audience is under neither its issuer nor its 'portal' setting: ob-enroll"
+    log_warn "with a client_secret signs for $PORTAL_URL/oauth2/token. Check that the"
+    log_warn "portal's 'portal' or 'oidcServiceMetaDataIssuer' matches portal_url."
+
+    [ "$RESPONSE_SIGNING" != "off" ] || return 0
+    local cid
+    while IFS= read -r cid; do
+        # No JWKS, no signature checked: those artefacts carry off.
+        [ -n "$cid" ] && [ -s "$(jwks_file_for "$cid")" ] || continue
+        die "Issuer mismatch: with response_signing = $RESPONSE_SIGNING the hosts would refuse every signed answer of the portal.
+  Either make portal_url and the portal's issuer (oidcServiceMetaDataIssuer) the same,
+  or build with --response-signing off. If the issuer is meant to differ, then set
+  sso_issuer and response_signing by hand on each host, in openbastion.conf and
+  nss_openbastion.conf, after its setup, and check both again after any re-run:
+  replaying the artefact puts response_signing back to off."
+    done < <(planned_client_ids)
+    return 0
 }
 
 # fetch_role_jwks CLIENT_ID: the JWKS of that RP to jwks_file_for CLIENT_ID.

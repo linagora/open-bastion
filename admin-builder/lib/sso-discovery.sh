@@ -3,6 +3,7 @@
 #
 # Public functions:
 #   sso_validate_url URL          → populates SSO_* globals on success
+#   sso_issuer_matches GOT WANT   → same issuer, as the hosts compare it
 #   sso_fetch_ca URL OUTFILE      → writes CA pubkey, sets SSO_CA_FINGERPRINT
 #   sso_fetch_krl URL OUTFILE     → best-effort; returns 1 silently if unavailable
 #   sso_fetch_jwks URL OUTFILE CLIENT_ID
@@ -87,6 +88,16 @@ sso_validate_url() {
     log_info "  device_authorization_endpoint:   ${SSO_DEVICE_AUTH_ENDPOINT:-<not advertised>}"
     log_info "  jwks_uri:                        ${SSO_JWKS_URI:-<not advertised>}"
     return 0
+}
+
+# sso_issuer_matches GOT WANT
+# The comparison of issuer_matches() in src/ob_jws.c: trailing slashes ignored
+# on both sides, otherwise exact (case, scheme and port included).
+sso_issuer_matches() {
+    local got="$1" want="$2"
+    while [[ "$got" == */ ]]; do got="${got%/}"; done
+    while [[ "$want" == */ ]]; do want="${want%/}"; done
+    [ -n "$got" ] && [ "$got" = "$want" ]
 }
 
 # sso_fetch_ca URL OUTFILE

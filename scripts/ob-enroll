@@ -163,7 +163,7 @@ generate_pkce() {
 # client_secret_jwt assertion (RFC 7523), for both /oauth2/device and
 # /oauth2/token: a portal enforcing client_secret_jwt refuses the bare secret on
 # either (#384). aud is the token endpoint for both, as RFC 7523 section 3
-# allows; LLNG only checks that an aud is present.
+# allows; LLNG >= 2.24 refuses an aud under neither its issuer nor its portal.
 generate_client_jwt() {
     local client_id="$1"
     local client_secret="$2"
