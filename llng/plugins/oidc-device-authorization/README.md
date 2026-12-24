@@ -84,6 +84,14 @@ recommended configuration.** For example, restricting approval to a group:
 oidcRPMetaDataOptionsAllowDeviceAuthorization = $groups =~ /\bdeviceadmins\b/
 ```
 
+### The OIDC service rule
+
+The global activation rule of the OIDC service (`issuerDBOpenIDConnectRule`)
+is evaluated on the approving user too: on every approve and deny, and again
+before tokens are issued. A refusal leaves the code pending; at token time the
+device gets `access_denied` and the device code is consumed. As for the access
+rule below, `$ip` and `$ENV{...}` describe the device at that point.
+
 ### The RP access rule
 
 The RP's own access rule (`oidcRPMetaDataOptionsRule`) is also evaluated on
@@ -145,9 +153,9 @@ warns once that it has.
 The audit log (`ISSUER_OIDC_DEVICE_AUTH_*`) records the submitted code on
 approve and deny, which is what ties an enrollment to the admin who authorized
 it and where the code is already spent. The records emitted while a code is
-still live — `INITIATED`, `INVALID_CODE`, `RULE_DENIED`, `RP_RULE_DENIED`,
-`LEVEL_DENIED`, and `TOKEN_GRANTED` where only the device code is known — carry `user_code_hash`, the
-index, instead.
+still live — `INITIATED`, `INVALID_CODE`, `SERVICE_DENIED`, `RULE_DENIED`,
+`RP_RULE_DENIED`, `LEVEL_DENIED`, and `TOKEN_GRANTED` where only the device code
+is known — carry `user_code_hash`, the index, instead.
 
 ## See Also
 
