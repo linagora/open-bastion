@@ -69,7 +69,7 @@ sub initiate {
 }
 
 sub approve {
-    my ( $init, $sid ) = @_;
+    my ( $init, $sid, $action ) = @_;
     ( my $user_code = $init->{user_code} ) =~ s/-//g;
 
     my $res = $op->_get(
@@ -81,8 +81,12 @@ sub approve {
     my ($csrf) = $res->[2]->[0] =~ m/name="token"\s+value="([^"]+)"/;
     die "no CSRF token" unless $csrf;
 
-    my $query = buildForm(
-        { user_code => $user_code, action => 'approve', token => $csrf } );
+    my $query = buildForm( {
+            user_code => $user_code,
+            action    => $action || 'approve',
+            token     => $csrf
+        }
+    );
     $res = $op->_post(
         '/device',
         IO::String->new($query),
@@ -120,6 +124,12 @@ my ( $status, $json ) = exchange( 'rp_restricted', $init );
 is( $json->{error}, 'authorization_pending', '  -> code still pending' );
 ok( !$json->{access_token}, '  -> no token' );
 count(3);
+
+# 1b. Nor may this user deny the enrollment of somebody else
+approve( $init, $sid_french, 'deny' );
+( $status, $json ) = exchange( 'rp_restricted', $init );
+is( $json->{error}, 'authorization_pending', 'french: denial refused too' );
+count(1);
 
 # 2. Allowed approver, on the very same code
 ok( approve( $init, $sid_dwho ), 'dwho: approval accepted' );

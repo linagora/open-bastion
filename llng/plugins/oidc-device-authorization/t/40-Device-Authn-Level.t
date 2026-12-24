@@ -313,9 +313,14 @@ delete $oidc->config_is_loaded->{rp_lazy};
 delete $oidc->config_info->{rp_lazy};
 delete $oidc->$_->{lazy} for qw(rpOptions rpRules rpLevelRules);
 ok( !approved( submit( $init, $sid ) ), 'RP not loaded: not approved' );
+ok( $oidc->rpLevelRules->{lazy}, '  -> RP loaded by the submission' );
 ( $status, $json ) = exchange( 'rp_lazy', $init );
 is( $json->{error}, 'authorization_pending', '  -> code still pending' );
-count(2);
+setLevel( $sid, 5 );
+ok( approved( submit( $init, $sid ) ), '  -> approved at the right level' );
+( $status, $json ) = exchange( 'rp_lazy', $init );
+ok( $json->{access_token}, '  -> access_token present' );
+count(5);
 
 # 9. Session upgrade not available: plain refusal
 $op   = portal( upgradeSession => 0 );
