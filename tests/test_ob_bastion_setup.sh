@@ -313,6 +313,122 @@ test_conf_carries_reference() {
     fi
 }
 
+# ── Test 16c: a rerun keeps the operator's keys in openbastion.conf ──
+# Writes the file for real: rendering alone does not show a writer that
+# truncates the file before the renderer reads it back.
+# $1 = directory holding openbastion.conf, $2... = commands to run in order.
+write_conf_in() {
+    local d="$1" cmd
+    shift
+    (
+        source_script "ob-bastion-setup"
+        step() { :; }; info() { :; }
+        # The cache directory is a fixed system path: leave it alone.
+        mkdir() { [ "${*: -1}" = /var/cache/open-bastion ] || command mkdir "$@"; }
+        chmod() { [ "${*: -1}" = /var/cache/open-bastion ] || command chmod "$@"; }
+        # shellcheck disable=SC2034  # read by the sourced functions
+        PORTAL_URL="https://x" SERVER_GROUP="g" DRY_RUN=false
+        # shellcheck disable=SC2034
+        OB_CONFIG="$d/openbastion.conf" BACKUP_DIR="$d/backup"
+        # shellcheck disable=SC2034
+        OB_CONFIG_REFERENCE="$SCRIPT_DIR/../config/openbastion.conf.reference"
+        for cmd in "$@"; do "$cmd" || exit 1; done
+    ) 2>/dev/null
+}
+
+seed_conf() {
+    printf 'portal_url = https://old\nfingerprint_required = true\nsso_issuer = https://issuer.example.com/\n' > "$1"
+}
+
+test_rerun_keeps_operator_keys() {
+    local d bad="" fn conf
+    for fn in configure_pam_openbastion refresh_openbastion_conf; do
+        d=$(mktemp -d); conf="$d/openbastion.conf"
+        seed_conf "$conf"
+        chmod 644 "$conf"
+        write_conf_in "$d" "$fn" "$fn" || bad="$bad $fn:rc"
+        grep -qx 'portal_url = https://x' "$conf" || bad="$bad $fn:not-rewritten"
+        [ "$(grep -cx 'fingerprint_required = true' "$conf")" = 1 ] \
+            || bad="$bad $fn:fingerprint_required"
+        [ "$(grep -cx 'sso_issuer = https://issuer.example.com/' "$conf")" = 1 ] \
+            || bad="$bad $fn:sso_issuer"
+        [ "$(stat -c %a "$conf")" = 600 ] || bad="$bad $fn:mode"
+        [ -z "$(find "$d" -name 'openbastion.conf.*')" ] || bad="$bad $fn:temp-file-left"
+        rm -rf "$d"
+    done
+    if [ -z "$bad" ]; then
+        pass "a rerun keeps fingerprint_required and sso_issuer in openbastion.conf"
+    else
+        fail "a rerun keeps fingerprint_required and sso_issuer in openbastion.conf" "$bad"
+    fi
+}
+
+# A Latin-1 byte in a trailing comment must not end up in the value.
+test_rerun_ignores_latin1_comment() {
+    local d bad="" conf
+    d=$(mktemp -d); conf="$d/openbastion.conf"
+    printf 'fingerprint_required = true # cl\351 x\nsso_issuer = https://i.example.com # cl\351 x\n' > "$conf"
+    ( export LC_ALL=C.UTF-8; write_conf_in "$d" configure_pam_openbastion ) || bad="$bad rc"
+    LC_ALL=C grep -qx 'fingerprint_required = true' "$conf" || bad="$bad fingerprint_required"
+    LC_ALL=C grep -qx 'sso_issuer = https://i.example.com' "$conf" || bad="$bad sso_issuer"
+    rm -rf "$d"
+    if [ -z "$bad" ]; then
+        pass "a rerun drops a Latin-1 comment behind a kept value"
+    else
+        fail "a rerun drops a Latin-1 comment behind a kept value" "$bad"
+    fi
+}
+
+# ssh_fingerprint_required is an alias, and the last line of either spelling
+# is the one the module applies.
+test_rerun_keeps_fingerprint_alias() {
+    local d bad="" conf seed want
+    while IFS='|' read -r seed want; do
+        d=$(mktemp -d); conf="$d/openbastion.conf"
+        printf '%b' "$seed" > "$conf"
+        write_conf_in "$d" configure_pam_openbastion refresh_openbastion_conf || bad="$bad [$seed]:rc"
+        [ "$(grep -E '^[[:space:]]*(ssh_)?fingerprint_required' "$conf")" = "fingerprint_required = $want" ] \
+            || bad="$bad [$seed]"
+        rm -rf "$d"
+    done <<'EOF'
+ssh_fingerprint_required = true\n|true
+fingerprint_required = false\nssh_fingerprint_required = true\n|true
+ssh_fingerprint_required = true\nfingerprint_required = false\n|false
+EOF
+    if [ -z "$bad" ]; then
+        pass "a rerun keeps ssh_fingerprint_required, the last spelling winning"
+    else
+        fail "a rerun keeps ssh_fingerprint_required, the last spelling winning" "$bad"
+    fi
+}
+
+# ── Test 16d: a failed write leaves the previous openbastion.conf ──
+broken_render() {
+    render_openbastion_settings() { printf 'portal_url = https://half\n'; return 1; }
+}
+broken_mv() { mv() { return 1; }; }
+
+test_failed_write_keeps_conf() {
+    local d bad="" fn broken conf
+    for fn in configure_pam_openbastion refresh_openbastion_conf; do
+        for broken in broken_render broken_mv; do
+            d=$(mktemp -d); conf="$d/openbastion.conf"
+            seed_conf "$conf"
+            cp "$conf" "$d/expected"
+            write_conf_in "$d" "$broken" "$fn" && bad="$bad $fn/$broken:rc=0"
+            cmp -s "$conf" "$d/expected" || bad="$bad $fn/$broken:file-changed"
+            [ -z "$(find "$d" -name 'openbastion.conf.*')" ] \
+                || bad="$bad $fn/$broken:temp-file-left"
+            rm -rf "$d"
+        done
+    done
+    if [ -z "$bad" ]; then
+        pass "a failed write is reported and leaves the previous openbastion.conf"
+    else
+        fail "a failed write is reported and leaves the previous openbastion.conf" "$bad"
+    fi
+}
+
 # -- Test 17: portal URL with shell metacharacters is rejected --
 # PORTAL_URL is interpolated into generated artefacts (openbastion.conf and
 # ssh-proxy.conf, read back by root programs such as ob-krl-refresh), so the
@@ -748,6 +864,10 @@ run_test test_node_role
 run_test test_node_role_invalid
 run_test test_node_role_default
 run_test test_conf_carries_reference
+run_test test_rerun_keeps_operator_keys
+run_test test_rerun_keeps_fingerprint_alias
+run_test test_rerun_ignores_latin1_comment
+run_test test_failed_write_keeps_conf
 run_test test_portal_url_rejects_metacharacters
 run_test test_portal_url_accepts_normal
 run_test test_http_portal_requires_insecure

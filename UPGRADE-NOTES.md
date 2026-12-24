@@ -10,6 +10,31 @@ move independently, so each part below says when it applies.
 
 ## Unreleased
 
+**`fingerprint_required` and `sso_issuer` in `openbastion.conf`.** If you set
+either one and re-ran a setup script since, check that it is still there: the
+setup of 0.7.0 and 0.8.0 removed both, and the alias
+`ssh_fingerprint_required`. The setup of 0.6.3 removed `fingerprint_required`
+too: that version ignored the key, but later ones apply it. On each host, as root:
+
+```sh
+grep -HE '^[[:space:]]*((ssh_)?fingerprint_required|sso_issuer)[[:space:]]*=' \
+  /etc/open-bastion/openbastion.conf \
+  /var/backup/open-bastion-setup-*/openbastion.conf
+```
+
+Each setup run saved the previous file in its own
+`/var/backup/open-bastion-setup-<date>/`. If a key shows up there and not in
+`/etc/open-bastion/openbastion.conf`, put its line back by hand. With this
+version, a later run of the setup keeps it; upgrading alone does not restore
+it.
+
+The `ob-builder` installer and Ansible role are not covered: they write their
+own `openbastion.conf`, which has neither key, and keep no copy of yours. Add
+the lines again after each replay. If they then run the setup, its backup holds
+the file they wrote; with `--skip-setup` or `ob_auto_setup: false` no
+backup is made. The role leaves the file alone on a host locked by maximum
+security.
+
 ## 0.8.0
 
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no

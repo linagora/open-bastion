@@ -406,6 +406,28 @@ test_conf_carries_reference() {
     fi
 }
 
+# A rerun keeps the operator's keys: the file is written for real, twice.
+test_rerun_keeps_operator_keys() {
+    local d conf bad=""
+    d=$(mktemp -d); conf="$d/openbastion.conf"
+    printf 'fingerprint_required = true\nsso_issuer = https://issuer.example.com/\n' > "$conf"
+    (
+        source_script "ob-backend-setup"
+        # shellcheck disable=SC2034  # read by refresh_openbastion_conf
+        PORTAL_URL="https://x" SERVER_GROUP="g" DRY_RUN=false OB_CONFIG="$conf"
+        refresh_openbastion_conf && refresh_openbastion_conf
+    ) || bad="$bad rc"
+    grep -qx 'node_role = backend' "$conf" || bad="$bad not-rewritten"
+    [ "$(grep -cx 'fingerprint_required = true' "$conf")" = 1 ] || bad="$bad fingerprint_required"
+    [ "$(grep -cx 'sso_issuer = https://issuer.example.com/' "$conf")" = 1 ] || bad="$bad sso_issuer"
+    rm -rf "$d"
+    if [ -z "$bad" ]; then
+        pass "a rerun keeps fingerprint_required and sso_issuer in openbastion.conf"
+    else
+        fail "a rerun keeps fingerprint_required and sso_issuer in openbastion.conf" "$bad"
+    fi
+}
+
 test_node_role_override() {
     local rc1 rc2
     (
@@ -889,6 +911,7 @@ run_test test_max_security
 run_test test_node_role_default
 run_test test_node_role_override
 run_test test_conf_carries_reference
+run_test test_rerun_keeps_operator_keys
 run_test test_allowed_bastions_normalised
 run_test test_allowed_bastions_no_glob
 run_test test_allowed_bastions_empty_is_explicit
