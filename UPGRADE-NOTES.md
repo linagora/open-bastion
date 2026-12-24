@@ -10,6 +10,33 @@ move independently, so each part below says when it applies.
 
 ## Unreleased
 
+**Enrolment approvers must satisfy the RP's access rule** (LLNG plugin
+`oidc-device-authorization`). When you upgrade the plugin, check the access
+rule of each relying party used for enrolment. New enrolments are refused if:
+
+- it excludes the admins who enrol hosts;
+- it only accepts other grant types: `$_oidc_grant_type` is `device_code` here;
+- it depends on the request (`$ip`, `$ENV{...}`, `inSubnet()`) and does not
+  accept both the admin's browser, at approval, and the enrolled host, which
+  collects the tokens.
+
+Already enrolled devices keep working: neither `/pam/heartbeat` nor the refresh
+grant goes through this check, nor the level check below. This includes any
+device approved by a user they would refuse. If a relying party has an access
+rule or a required authentication level, review its past enrolments (audit code
+`ISSUER_OIDC_DEVICE_AUTH_APPROVED`, fields `user` and `rp`; the level of the
+approver is not recorded) and revoke the unwanted ones.
+
+**The RP's required authentication level now applies to approvers** (same
+plugin). An admin whose session is below it (`oidcRPMetaDataOptionsAuthnLevel`,
+or `defaultAuthnLevel`) is offered a session upgrade when `upgradeSession` is
+enabled, then submits the code again. Enrolments are refused if the admin cannot
+reach the level: check that your enrolling admins have the required second
+factor. A level expression that depends on the request must also accept the
+enrolled host. On a portal with several nodes and no shared message broker, a
+node may keep the level from before the upgrade in its session cache for a few
+minutes and answer `access_denied` to the host: start the enrolment again.
+
 ## 0.8.0
 
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no

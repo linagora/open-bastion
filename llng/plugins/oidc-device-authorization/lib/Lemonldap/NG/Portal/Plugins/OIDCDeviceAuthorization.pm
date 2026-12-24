@@ -11,11 +11,13 @@ use Lemonldap::NG::Portal::Main::Constants qw(
   PE_OK
   PE_ERROR
   PE_SENDRESPONSE
+  PE_REDIRECT
   PE_NOTOKEN
   PE_TOKENEXPIRED
   PE_UNAUTHORIZEDPARTNER
 );
 use JSON qw(from_json to_json);
+use MIME::Base64 qw(encode_base64);
 use Crypt::URandom;
 use Digest::SHA qw(sha256_hex hmac_sha256_hex);
 
@@ -588,8 +590,17 @@ sub submitVerification {
         return $self->_showVerificationError( $req, 'codeAlreadyUsed' );
     }
 
+    my $rp = $device_auth->{rp};
+
+    # RPs are loaded on demand, and this worker may not have this one yet.
+    # Every check below needs it: never approve without them.
+    my $loaded = $self->oidc->getRP( $device_auth->{client_id} );
+    unless ( defined $loaded and $loaded eq $rp ) {
+        $self->logger->error("Unable to load RP $rp");
+        return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
+    }
+
     # Check RP-specific device authorization rule (boolOrExpr)
-    my $rp            = $device_auth->{rp};
     my $rp_activation = $self->oidc->rpOptions->{$rp}
       ->{oidcRPMetaDataOptionsAllowDeviceAuthorization};
     if ( $rp_activation && $rp_activation ne '1' ) {
@@ -610,6 +621,26 @@ sub submitVerification {
             );
             return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
         }
+    }
+
+    # The RP access rule applies to the approver too (core does this at
+    # /authorize). On refusal the code stays pending.
+    unless ( $self->_checkRpRule( $req, $rp, $req->userData ) ) {
+        my $user = $req->userData->{ $self->conf->{whatToTrace} };
+        $self->userLogger->warn(
+            "User $user rejected by the access rule of RP $rp");
+        $self->auditLog(
+            $req,
+            code => "ISSUER_OIDC_DEVICE_AUTH_RP_RULE_DENIED",
+            rp   => $rp,
+
+            # The code is still pending: log its index, not the code
+            user_code_hash => $self->_userCodeIndex($user_code),
+            user           => $user,
+            message        =>
+              "Device authorization denied by RP rule for $user on RP $rp",
+        );
+        return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
     }
 
     # Check action (approve or deny)
@@ -641,6 +672,13 @@ sub submitVerification {
                 MSG           => 'deviceDenied',
             }
         );
+    }
+
+    # The level required by the RP (core asks for an upgrade at /authorize).
+    # Only to approve: a low level session may still deny. The code stays
+    # pending.
+    if ( my $level = $self->_missingAuthnLevel( $req, $rp, $req->userData ) ) {
+        return $self->_requireAuthnLevel( $req, $rp, $user_code, $level );
     }
 
     # Approve the authorization
@@ -696,6 +734,58 @@ sub submitVerification {
 }
 
 # PRIVATE METHODS
+
+# Level required by the RP (oidcRPMetaDataOptionsAuthnLevel) if $data does not
+# reach it, else 0
+sub _missingAuthnLevel {
+    my ( $self, $req, $rp, $data ) = @_;
+    my $rule  = $self->oidc->rpLevelRules->{$rp} or return 0;
+    my $level = $rule->( $req, $data ) || 0;
+    return ( $data->{authenticationLevel} || 0 ) < $level ? $level : 0;
+}
+
+# The approver's level is too low: offer a session upgrade, which brings the
+# user back to the prefilled form to submit it again. Refuse if session upgrade
+# is not available.
+sub _requireAuthnLevel {
+    my ( $self, $req, $rp, $user_code, $level ) = @_;
+
+    my $user = $req->userData->{ $self->conf->{whatToTrace} };
+    $self->userLogger->notice(
+        "User $user needs authentication level $level for RP $rp");
+    $self->auditLog(
+        $req,
+        code           => "ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED",
+        rp             => $rp,
+        user_code_hash => $self->_userCodeIndex($user_code),
+        user           => $user,
+        message        => "Device authorization by $user on RP $rp requires"
+          . " authentication level $level",
+    );
+
+    unless ($self->conf->{upgradeSession}
+        and
+        $self->p->loadedModules->{'Lemonldap::NG::Portal::Plugins::Upgrade'} )
+    {
+        return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
+    }
+
+    # Read by the second factor engine to choose what to ask for
+    $req->pdata->{targetAuthnLevel} = $level;
+    my $back =
+      $self->p->buildUrl( $req->portal, 'device', { user_code => $user_code } );
+    $req->{urldc} = $self->p->buildUrl( $req->portal, 'upgradesession',
+        { url => encode_base64( $back, '' ) } );
+    return $self->p->do( $req, [ sub { PE_REDIRECT } ] );
+}
+
+# RP access rule (oidcRPMetaDataOptionsRule), evaluated on the approver
+sub _checkRpRule {
+    my ( $self, $req, $rp, $data ) = @_;
+    my $rule = $self->oidc->rpRules->{$rp} or return 1;
+    return $rule->( $req,
+        { %{ $data || {} }, _oidc_grant_type => 'device_code' } ) ? 1 : 0;
+}
 
 sub _generateDeviceCode {
     my ($self) = @_;
@@ -1030,6 +1120,42 @@ sub _generateTokens {
         $self->_deleteDeviceAuth( $req, $device_auth );
         return $self->_sendTokenError( $req, 'access_denied',
             'User session expired' );
+    }
+
+    # The approver must still satisfy the RP access rule. Must run before the
+    # hook below, which may replace the data by a synthetic identity.
+    unless ( $self->_checkRpRule( $req, $rp, $session_data ) ) {
+        $self->userLogger->warn(
+            "User $user rejected by the access rule of RP $rp");
+        $self->auditLog(
+            $req,
+            code           => "ISSUER_OIDC_DEVICE_AUTH_RP_RULE_DENIED",
+            rp             => $rp,
+            user_code_hash => $device_auth->{user_code_hash},
+            user           => $user,
+            message        =>
+              "Device code exchange denied by RP rule for $user on RP $rp",
+        );
+        $self->_deleteDeviceAuth( $req, $device_auth );
+        return $self->_sendTokenError( $req, 'access_denied' );
+    }
+
+    # Same for the level, read from the approver's session, not from the
+    # identity the hook may set
+    if ( my $level = $self->_missingAuthnLevel( $req, $rp, $session_data ) ) {
+        $self->userLogger->warn(
+            "User $user lacks authentication level $level for RP $rp");
+        $self->auditLog(
+            $req,
+            code           => "ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED",
+            rp             => $rp,
+            user_code_hash => $device_auth->{user_code_hash},
+            user           => $user,
+            message        => "Device code exchange by $user on RP $rp requires"
+              . " authentication level $level",
+        );
+        $self->_deleteDeviceAuth( $req, $device_auth );
+        return $self->_sendTokenError( $req, 'access_denied' );
     }
 
     # Hook: allows plugins to modify session data before token creation
