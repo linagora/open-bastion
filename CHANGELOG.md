@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   approval and before tokens are issued, and requires the RP's authentication
   level (`oidcRPMetaDataOptionsAuthnLevel`) from them, offering a session
   upgrade. Neither was checked at all. See UPGRADE-NOTES.
+- **Breaking:** The device authorization grant ignored the global activation
+  rule of the OIDC service (`issuerDBOpenIDConnectRule`): a user it refused
+  could approve a device and get tokens through it. The approver must now
+  satisfy it, at approval and before tokens are issued (#507). See
+  UPGRADE-NOTES.
 - The `oidc-device-authorization` plugin wrote a `user_code` that could still be
   approved, in cleartext, in the `ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit
   record. It now carries `user_code_hash`. The CrowdSec alert for an invalid

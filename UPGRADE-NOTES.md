@@ -27,6 +27,12 @@ rule or a required authentication level, review its past enrolments (audit code
 `ISSUER_OIDC_DEVICE_AUTH_APPROVED`, fields `user` and `rp`; the level of the
 approver is not recorded) and revoke the unwanted ones.
 
+**The OIDC service rule now applies to approvers** (same plugin). Users refused
+by `issuerDBOpenIDConnectRule` can no longer approve or deny a device: check
+that your enrolling admins satisfy it, and that a rule which depends on the
+request also accepts the enrolled hosts. Devices already enrolled keep working:
+review past approvals as above if the rule is restrictive.
+
 **The RP's required authentication level now applies to approvers** (same
 plugin). An admin whose session is below it (`oidcRPMetaDataOptionsAuthnLevel`,
 or `defaultAuthnLevel`) is offered a session upgrade when `upgradeSession` is

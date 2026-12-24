@@ -15,6 +15,7 @@ use Lemonldap::NG::Portal::Main::Constants qw(
   PE_NOTOKEN
   PE_TOKENEXPIRED
   PE_UNAUTHORIZEDPARTNER
+  PE_OIDC_SERVICE_NOT_ALLOWED
 );
 use JSON qw(from_json to_json);
 use MIME::Base64 qw(encode_base64);
@@ -600,6 +601,27 @@ sub submitVerification {
         return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
     }
 
+    # The global activation rule of the OIDC service
+    # (issuerDBOpenIDConnectRule): core evaluates it in the issuer run(), which
+    # /device does not go through. On refusal the code stays pending.
+    unless ( $self->oidc->rule->( $req, $req->userData ) ) {
+        my $user = $req->userData->{ $self->conf->{whatToTrace} };
+        $self->userLogger->warn(
+            "User $user was not allowed to use the OIDC service");
+        $self->auditLog(
+            $req,
+            code => "ISSUER_OIDC_DEVICE_AUTH_SERVICE_DENIED",
+            rp   => $rp,
+
+            # The code is still pending: log its index, not the code
+            user_code_hash => $self->_userCodeIndex($user_code),
+            user           => $user,
+            message        =>
+              "Device authorization denied by OIDC service rule for $user",
+        );
+        return $self->p->do( $req, [ sub { PE_OIDC_SERVICE_NOT_ALLOWED } ] );
+    }
+
     # Check RP-specific device authorization rule (boolOrExpr)
     my $rp_activation = $self->oidc->rpOptions->{$rp}
       ->{oidcRPMetaDataOptionsAllowDeviceAuthorization};
@@ -1124,8 +1146,25 @@ sub _generateTokens {
             'User session expired' );
     }
 
-    # The approver must still satisfy the RP access rule. Must run before the
-    # hook below, which may replace the data by a synthetic identity.
+    # The approver must still be allowed to use the OIDC service, and still
+    # satisfy the RP access rule. Both must run before the hook below, which
+    # may replace the data by a synthetic identity.
+    unless ( $self->oidc->rule->( $req, $session_data ) ) {
+        $self->userLogger->warn(
+            "User $user is no longer allowed to use the OIDC service");
+        $self->auditLog(
+            $req,
+            code           => "ISSUER_OIDC_DEVICE_AUTH_SERVICE_DENIED",
+            rp             => $rp,
+            user_code_hash => $device_auth->{user_code_hash},
+            user           => $user,
+            message        =>
+              "Device code exchange denied by OIDC service rule for $user",
+        );
+        $self->_deleteDeviceAuth( $req, $device_auth );
+        return $self->_sendTokenError( $req, 'access_denied' );
+    }
+
     unless ( $self->_checkRpRule( $req, $rp, $session_data ) ) {
         $self->userLogger->warn(
             "User $user rejected by the access rule of RP $rp");
