@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enrol again with LemonLDAP::NG 2.24, which refuses a client assertion whose
   audience is neither the issuer nor an endpoint under the issuer or the
   portal URL. Their portal now declares the issuer the hosts use.
+- Re-running `ob-bastion-setup`, `ob-backend-setup` or `ob-standalone-setup`
+  removed `fingerprint_required` (or its alias `ssh_fingerprint_required`) and
+  `sso_issuer` from `openbastion.conf`: the file was truncated before the
+  values were read back from it, and the alias was not looked for. A host that
+  refused logins without a key fingerprint accepted them again, with no
+  message. Affected: 0.7.0 and 0.8.0. The setup now writes a temporary file and
+  moves it into place, and stops if it cannot. See UPGRADE-NOTES.md to check a
+  host.
 
 ## [0.8.0] - 2026-12-21
 
