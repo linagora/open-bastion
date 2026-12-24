@@ -53,7 +53,7 @@ DOCKER_DIR="$PROJECT_DIR/docker-demo-token-svc"
 COOKIE_FILE="/tmp/llng-token-svc-cookies"
 SVC_KEY="/tmp/test_token_svc_key"
 
-PORTAL_URL="http://localhost:80"
+PORTAL_URL="http://localhost"
 TEST_USER="dwho"
 TEST_PASSWORD="dwho"
 
