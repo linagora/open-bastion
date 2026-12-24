@@ -37,6 +37,10 @@ enrolled host. On a portal with several nodes and no shared message broker, a
 node may keep the level from before the upgrade in its session cache for a few
 minutes and answer `access_denied` to the host: start the enrolment again.
 
+**`ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit records** (same plugin) carry
+`user_code_hash` instead of `user_code`, and the CrowdSec alert for an invalid
+code no longer quotes it. Adapt any parser that reads them.
+
 ## 0.8.0
 
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no

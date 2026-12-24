@@ -563,7 +563,7 @@ sub submitVerification {
               . $self->_userCodeIndex($user_code) );
 
         # Report to CrowdSec if available (potential bruteforce)
-        $self->_reportInvalidUserCode( $req, $user_code );
+        $self->_reportInvalidUserCode($req);
         $self->_countUserCodeFailure($req);
 
         my $user = $req->userData->{ $self->conf->{whatToTrace} };
@@ -612,11 +612,13 @@ sub submitVerification {
                 "User $user not authorized to register devices for RP $rp");
             $self->auditLog(
                 $req,
-                code      => "ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED",
-                rp        => $rp,
-                user_code => $user_code,
-                user      => $user,
-                message   =>
+                code => "ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED",
+                rp   => $rp,
+
+                # The code is still pending: log its index, not the code
+                user_code_hash => $self->_userCodeIndex($user_code),
+                user           => $user,
+                message        =>
                   "Device authorization denied by rule for $user on RP $rp",
             );
             return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
@@ -1439,13 +1441,14 @@ sub _resetUserCodeFailures {
 # CrowdSec integration methods
 
 sub _reportInvalidUserCode {
-    my ( $self, $req, $user_code ) = @_;
+    my ( $self, $req ) = @_;
 
     my $crowdsec = $self->crowdsec;
     return unless $crowdsec && $crowdsec->can('alert');
 
+    # Without the submitted code: it may be a valid one, a typo away
     my $ip  = $req->address;
-    my $msg = "RFC 8628: Invalid user_code attempt from $ip (code: $user_code)";
+    my $msg = "RFC 8628: Invalid user_code attempt from $ip";
 
     $crowdsec->alert(
         $ip, $msg,

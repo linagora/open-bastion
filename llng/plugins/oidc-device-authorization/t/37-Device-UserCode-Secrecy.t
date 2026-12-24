@@ -64,6 +64,20 @@ my $debug = 'error';
 my @logs;
 my @audit;
 
+# Alerts sent to CrowdSec, which leave the portal
+my @alerts;
+{
+
+    package t::CaptureCrowdSec;
+    sub new { return bless {}, $_[0] }
+
+    sub alert {
+        my ( $self, $ip, $msg, $info ) = @_;
+        push @alerts, join ' ', $ip, $msg, %$info;
+        return 1;
+    }
+}
+
 # The secret the user_code index is keyed with
 my $portalKey = 'a-portal-secret';
 
@@ -214,8 +228,12 @@ sub submit {
     );
 }
 
+$plugin->{crowdsec} = t::CaptureCrowdSec->new;
 my $bogus = 'ZZZZZZZZ';
 $res = submit($bogus);
+is( scalar @alerts, 1, "Invalid code reported to CrowdSec" );
+unlike( $alerts[0], qr/$bogus/, "  -> without the submitted code" );
+count(2);
 expectOK($res);
 like( $res->[2]->[0], qr/invalidUserCode/, "Invalid code rejected" );
 is( scalar logsMentioning($bogus),
@@ -234,6 +252,21 @@ ok(
     "The INVALID_CODE record carries the index"
 );
 count(5);
+
+# --- 2b. a valid code submitted by a user the rule refuses -----------------
+
+# The code is still pending: the RULE_DENIED record must not carry it
+my $rpOptions =
+  $op->p->loadedModules->{'Lemonldap::NG::Portal::Issuer::OpenIDConnect'}
+  ->rpOptions->{rp};
+$rpOptions->{oidcRPMetaDataOptionsAllowDeviceAuthorization} = '$uid eq "dwho"';
+@audit = ();
+submit($user_code);
+$rpOptions->{oidcRPMetaDataOptionsAllowDeviceAuthorization} = 1;
+ok( scalar( grep { /RULE_DENIED/ } @audit ), "Refusal by the rule audited" );
+is( scalar auditMentioning($user_code), 0, "  -> without the pending code" );
+ok( scalar auditMentioning($index) >= 1, "  -> with its index" );
+count(3);
 
 # --- 3. per-session lockout after too many invalid codes -------------------
 

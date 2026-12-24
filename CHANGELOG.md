@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   approval and before tokens are issued, and requires the RP's authentication
   level (`oidcRPMetaDataOptionsAuthnLevel`) from them, offering a session
   upgrade. Neither was checked at all. See UPGRADE-NOTES.
+- The `oidc-device-authorization` plugin wrote a `user_code` that could still be
+  approved, in cleartext, in the `ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit
+  record and in its CrowdSec alerts. The record now carries `user_code_hash`,
+  and the alert no code.
 
 ## [0.8.0] - 2026-12-21
 
