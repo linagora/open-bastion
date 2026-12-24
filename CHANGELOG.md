@@ -22,9 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer accepted) and the reloaded token differs from the one sent. A portal
   outage no longer waits two `timeout` per lookup, and a 5xx or an answer that
   did not verify is not retried with a stale credential (#447).
-- The quick start and the Docker demos enrol again with LemonLDAP::NG 2.24,
-  which refuses a client assertion whose audience is not the portal's own URL
-  or issuer. Their portal now declares the issuer the hosts use.
+- The quick start and the Docker demos that follow the latest portal image
+  enrol again with LemonLDAP::NG 2.24, which refuses a client assertion whose
+  audience is neither the issuer nor an endpoint under the issuer or the
+  portal URL. Their portal now declares the issuer the hosts use.
 
 ## [0.8.0] - 2026-12-21
 
