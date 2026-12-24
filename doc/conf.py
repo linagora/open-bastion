@@ -245,6 +245,7 @@ def setup(app):
     app.connect("build-finished", _append_man_name_aliases)
 
     from docutils import nodes
+    from docutils.parsers.rst import directives
     from sphinx.util.docutils import SphinxDirective
 
     class Mermaid(SphinxDirective):
@@ -255,14 +256,25 @@ def setup(app):
         SHA-1 of the block, the same one scripts/render-mermaid-diagrams
         writes, so editing a diagram makes this look for a file that does not
         exist until the script runs again.
+
+        `:alt:` is required and is not part of the hash: a diagram carries
+        information, so a screen reader has to be told what it shows, and the
+        options are stripped before hashing by the script and by docutils
+        alike. `:width:` is not offered -- the figures are drawn to the text
+        column, and Sphinx's html_scaled_image_link puts the full-size SVG
+        behind every one of them.
         """
 
         has_content = True
-        optional_arguments = 1
-        final_argument_whitespace = True
-        option_spec = {}
+        option_spec = {"alt": directives.unchanged}
 
         def run(self):
+            alt = self.options.get("alt", "").strip()
+            if not alt:
+                raise self.error(
+                    ".. mermaid:: needs an :alt: line saying what the figure "
+                    "shows, for readers who cannot see it")
+
             code = "\n".join(self.content)
 
             if self.env.app.builder.name != "html":
@@ -276,7 +288,7 @@ def setup(app):
                     "no doc/diagrams/%s for this diagram: run "
                     "scripts/render-mermaid-diagrams" % name)
 
-            node = nodes.image(uri="/diagrams/" + name, alt="")
+            node = nodes.image(uri="/diagrams/" + name, alt=alt)
             node["width"] = "100%"
             return [node]
 

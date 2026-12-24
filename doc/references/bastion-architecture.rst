@@ -7,6 +7,7 @@ Overview
 --------
 
 .. mermaid::
+   :alt: The portal in front of three bastions, one per zone, each with its own backends
 
    flowchart TB
        subgraph LLNG["LemonLDAP::NG Portal"]
@@ -105,6 +106,7 @@ Authentication flow
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: The user's browser logging in to the portal and receiving a short-lived PAM token
 
    sequenceDiagram
        participant User as User Browser
@@ -122,6 +124,7 @@ Authentication flow
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: The bastion verifying the token and having the portal authorize the session
 
    sequenceDiagram
        participant User
@@ -145,6 +148,7 @@ Authentication flow
 The bastion vouches for the user by obtaining a short-lived LLNG-signed SSH certificate bound to that specific hop. The previous ``LLNG_BASTION_JWT`` / ``SendEnv`` approach was structurally broken: ``SendEnv``/``AcceptEnv`` populate only the child-process environment, never the PAM environment that ``pam_getenv`` reads at any stage, so a backend with ``bastion_jwt_required=true`` rejected every session.
 
 .. mermaid::
+   :alt: The bastion obtaining a voucher, having a hop certificate signed, and connecting the user to the backend
 
    sequenceDiagram
        participant User
@@ -228,6 +232,7 @@ NSS integration
 The NSS module (``libnss_openbastion``) enables user resolution before account creation:
 
 .. mermaid::
+   :alt: The NSS module resolving a user from the portal before the account exists
 
    sequenceDiagram
        participant SSH as SSH Connection
@@ -344,6 +349,7 @@ Defense in depth
 ~~~~~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: The six layers of defense in depth, from the network to the audit trail
 
    flowchart TB
        subgraph L1["Layer 1: Network"]
@@ -525,6 +531,7 @@ Architecture
 ~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: ob-ssh, ob-cert-request and ob-cert-daemon minting a hop certificate in nine steps
 
    flowchart LR
        subgraph Bastion["Bastion Server"]
