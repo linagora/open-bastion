@@ -99,6 +99,10 @@ cmake -S . -B build-desktop -DINSTALL_DESKTOP=ON && cmake --build build-desktop 
 - After editing a diagram, run `scripts/render-mermaid-diagrams`, commit
   the new SVG and `git rm` the old one: the script reports it as an
   orphan and never deletes it.
+- Every block carries an `:alt:` line saying what the figure shows: the
+  build stops without one, because a reader who cannot see the image has
+  nothing else to go on. The options are not part of the hash, so adding
+  or rewording one does not renumber the figure.
 
 ## Specific files
 

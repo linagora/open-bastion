@@ -9,6 +9,7 @@ Token verification
 ------------------
 
 .. mermaid::
+   :alt: The PAM module verifying a one-time token with the portal, which consumes it
 
    sequenceDiagram
        participant User
@@ -283,6 +284,7 @@ Architecture
 ~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: A session from the SSH client to the backend, through the bastion's PAM module, certificate daemon and the portal
 
    flowchart LR
        subgraph User["User"]
@@ -759,6 +761,7 @@ Authentication flow
 ~~~~~~~~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: A service account authenticating with its key, authorized by the PAM module without a portal call
 
    sequenceDiagram
        participant SA as Service Account
@@ -894,6 +897,7 @@ Cache entry lifecycle
 ~~~~~~~~~~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: The states of an offline cache entry: stored, verified, failed, locked and expired
 
    stateDiagram-v2
        [*] --> Stored: Successful online auth
