@@ -14,6 +14,7 @@ In this scenario there are two human participants:
   commands as another user with ``sudo``.
 
   .. mermaid::
+     :alt: Open Bastion user context
 
      flowchart LR
          subgraph External["EXTERNAL NETWORK"]
@@ -39,6 +40,7 @@ In this scenario there are two human participants:
   the bastion and backends enrollment and access rules configuration.
 
   .. mermaid::
+     :alt: Open Bastion administrator context
 
      flowchart TB
          admin["Administrator"]

@@ -9,3 +9,14 @@
     max-width: 100%;
     overflow: visible !important;
 }
+
+/* Every diagram is a link to its own SVG -- Sphinx wraps a sized image in one
+   -- so a figure too wide for the page can be opened at full size. Nothing
+   says so on the page, hence the pointer and the outline on hover. */
+a.image-reference img {
+    cursor: zoom-in;
+}
+
+a.image-reference:hover img {
+    outline: 2px solid #2980b9;
+}

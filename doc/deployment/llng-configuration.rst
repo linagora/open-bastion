@@ -434,6 +434,7 @@ How it works
 ~~~~~~~~~~~~
 
 .. mermaid::
+   :alt: The server reading the user's groups and the managed groups from the portal, then syncing the local ones
 
    sequenceDiagram
        participant Client as SSH Client

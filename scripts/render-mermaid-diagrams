@@ -10,6 +10,15 @@ The stored files are what both the site and the open-bastion-doc package show,
 so neither needs Node or a browser to build. Editing a diagram is the one step
 that does: mmdc, from @mermaid-js/mermaid-cli, with the Chrome it can find.
 
+Directive options carry no diagram: docutils ends the option block at the
+blank line after it, so `:alt: ...` is stripped here and in doc/conf.py
+alike, and adding one does not renumber a figure.
+
+The renders were produced with mermaid-cli 11.17.0 and Chrome 152: the SVG
+carries both versions' layout and font metrics, so `--check` compares bytes
+and reports every file as stale under another toolchain, whatever the
+diagrams say. Render with the pinned pair before believing a stale report.
+
 Usage:
   scripts/render-mermaid-diagrams            # write doc/diagrams/*.svg
   scripts/render-mermaid-diagrams --check    # render to a temp dir and compare,
@@ -31,6 +40,8 @@ DOC = os.path.join(ROOT, "doc")
 OUT = os.path.join(DOC, "diagrams")
 
 DIRECTIVE = re.compile(r"^(\s*)\.\. mermaid::\s*$")
+# A directive option line, e.g. "   :alt: what the figure shows".
+OPTION = re.compile(r"^\s*:[A-Za-z][A-Za-z0-9_-]*:")
 
 
 def blocks():
@@ -56,6 +67,15 @@ def blocks():
                     if len(nxt) - len(nxt.lstrip()) <= indent:
                         break
                     body.append(nxt)
+                # Directive options precede the content and end at the blank
+                # line after them, which is where docutils stops reading them:
+                # a leading run of them followed by a blank line is not part
+                # of the block, so it is not hashed and not rendered.
+                end = 0
+                while end < len(body) and OPTION.match(body[end]):
+                    end += 1
+                if end and end < len(body) and not body[end].strip():
+                    body = body[end:]
                 # Directive content loses its common indentation, exactly as
                 # Sphinx hands it to the directive.
                 content = [
