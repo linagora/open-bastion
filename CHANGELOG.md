@@ -27,6 +27,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   audience is neither the issuer nor an endpoint under the issuer or the
   portal URL. Their portal now declares the issuer the hosts use.
 
+### Security
+
+- **Breaking:** The device authorization grant now evaluates the relying
+  party's access rule (`oidcRPMetaDataOptionsRule`) on the approver, at
+  approval and before tokens are issued, and requires the RP's authentication
+  level (`oidcRPMetaDataOptionsAuthnLevel`) from them, offering a session
+  upgrade. Neither was checked at all. See UPGRADE-NOTES.
+- **Breaking:** The device authorization grant ignored the global activation
+  rule of the OIDC service (`issuerDBOpenIDConnectRule`): a user it refused
+  could approve a device and get tokens through it. The approver must now
+  satisfy it, at approval and before tokens are issued (#507). See
+  UPGRADE-NOTES.
+- The `oidc-device-authorization` plugin wrote a `user_code` that could still be
+  approved, in cleartext, in the `ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit
+  record. It now carries `user_code_hash`. The CrowdSec alert for an invalid
+  code quoted what was submitted, possibly a valid code with a typo; it no
+  longer does.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

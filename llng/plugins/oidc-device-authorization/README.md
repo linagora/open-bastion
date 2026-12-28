@@ -84,6 +84,38 @@ recommended configuration.** For example, restricting approval to a group:
 oidcRPMetaDataOptionsAllowDeviceAuthorization = $groups =~ /\bdeviceadmins\b/
 ```
 
+### The OIDC service rule
+
+The global activation rule of the OIDC service (`issuerDBOpenIDConnectRule`)
+is evaluated on the approving user too: on every approve and deny, and again
+before tokens are issued. A refusal leaves the code pending; at token time the
+device gets `access_denied` and the device code is consumed. As for the access
+rule below, `$ip` and `$ENV{...}` describe the device at that point.
+
+### The RP access rule
+
+The RP's own access rule (`oidcRPMetaDataOptionsRule`) is also evaluated on
+the approving user, whatever the setting above: on every approve and deny, and
+again before tokens are issued. It sees `$_oidc_grant_type` = `device_code`.
+When it refuses the user on the verification page, the code stays pending. When
+it refuses at token time, the device gets `access_denied` and the device code
+is consumed.
+
+At token time the rule reads the approver's stored SSO session, but the request
+comes from the device: `$ip`, `$ENV{...}` and `inSubnet()` describe the device,
+not the approver's browser.
+
+### The required authentication level
+
+The RP's required authentication level (`oidcRPMetaDataOptionsAuthnLevel`, or
+`defaultAuthnLevel`) applies to the approver too, when approving (denying does
+not require it) and again before tokens are issued. When the session is below
+it, the code stays pending and, if `upgradeSession` is enabled, the user is sent
+to the session upgrade page, then back to the prefilled form to submit it again.
+Otherwise the approval is refused. At token time, the device gets
+`access_denied` and the device code is consumed. As for the access rule, an
+expression that uses `$ip` or `$ENV{...}` describes the device at that point.
+
 ### Restricting the verification page itself
 
 The expression above governs the decision. You can also keep unauthorized
@@ -108,7 +140,8 @@ both.
 
 ## Logging and audit
 
-The plugin never logs a user code in cleartext, and never stores one. The
+The plugin never logs a user code that can still be approved, and never stores
+one in cleartext. The
 lookup record is addressed by `hmac_sha256_hex(user_code, key)` — keyed with
 the portal secret, because a bare digest of an 8-character code over a
 20-character alphabet is invertible in seconds by anyone who can list session
@@ -120,8 +153,13 @@ warns once that it has.
 The audit log (`ISSUER_OIDC_DEVICE_AUTH_*`) records the submitted code on
 approve and deny, which is what ties an enrollment to the admin who authorized
 it and where the code is already spent. The records emitted while a code is
-still live — `INITIATED`, `INVALID_CODE`, and `TOKEN_GRANTED` where only the
-device code is known — carry `user_code_hash`, the index, instead.
+still live — `INITIATED`, `INVALID_CODE`, `SERVICE_DENIED`, `RULE_DENIED`,
+`RP_RULE_DENIED`, `LEVEL_REQUIRED`, `LEVEL_DENIED`, and `TOKEN_GRANTED` where only
+the device code is known — carry `user_code_hash`, the index, instead.
+
+`LEVEL_REQUIRED` means that the user was sent to the session upgrade, the code
+staying pending; `LEVEL_DENIED` that the approval or the token exchange was
+refused because the level was too low.
 
 ## See Also
 
