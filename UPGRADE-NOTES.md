@@ -47,6 +47,15 @@ minutes and answer `access_denied` to the host: start the enrolment again.
 `user_code_hash` instead of `user_code`, and the CrowdSec alert for an invalid
 code no longer quotes it. Adapt any parser that reads them.
 
+**SSH certificates that were lost before the upgrade** (LLNG plugin `ssh-ca`).
+The upgrade does not revoke a certificate that was replaced from another SSO
+session without being revoked. Its serial is only in the audit log: compare the
+`SSH_CERT_ISSUED` records that are still valid with the serials of `/ssh/certs`,
+and add the missing ones to the KRL. `sshca-rebuild-krl` cannot find them and
+rewrites the KRL without them, so its cron job must be stopped until they
+expire. Rotating the CA key is the alternative, and the only one without the
+logs.
+
 ## 0.8.0
 
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no
