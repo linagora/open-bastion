@@ -770,16 +770,21 @@ sub _missingAuthnLevel {
 
 # The approver's level is too low: offer a session upgrade, which brings the
 # user back to the prefilled form to submit it again. Refuse if session upgrade
-# is not available.
+# is not available. Only the latter is audited as a denial.
 sub _requireAuthnLevel {
     my ( $self, $req, $rp, $user_code, $level ) = @_;
+
+    my $can_upgrade = $self->conf->{upgradeSession}
+      && $self->p->loadedModules->{'Lemonldap::NG::Portal::Plugins::Upgrade'};
 
     my $user = $req->userData->{ $self->conf->{whatToTrace} };
     $self->userLogger->notice(
         "User $user needs authentication level $level for RP $rp");
     $self->auditLog(
         $req,
-        code           => "ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED",
+        code => $can_upgrade
+        ? "ISSUER_OIDC_DEVICE_AUTH_LEVEL_REQUIRED"
+        : "ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED",
         rp             => $rp,
         user_code_hash => $self->_userCodeIndex($user_code),
         user           => $user,
@@ -787,12 +792,8 @@ sub _requireAuthnLevel {
           . " authentication level $level",
     );
 
-    unless ($self->conf->{upgradeSession}
-        and
-        $self->p->loadedModules->{'Lemonldap::NG::Portal::Plugins::Upgrade'} )
-    {
-        return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
-    }
+    return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] )
+      unless $can_upgrade;
 
     # Read by the second factor engine to choose what to ask for
     $req->pdata->{targetAuthnLevel} = $level;

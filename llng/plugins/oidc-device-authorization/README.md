@@ -154,8 +154,12 @@ The audit log (`ISSUER_OIDC_DEVICE_AUTH_*`) records the submitted code on
 approve and deny, which is what ties an enrollment to the admin who authorized
 it and where the code is already spent. The records emitted while a code is
 still live — `INITIATED`, `INVALID_CODE`, `SERVICE_DENIED`, `RULE_DENIED`,
-`RP_RULE_DENIED`, `LEVEL_DENIED`, and `TOKEN_GRANTED` where only the device code
-is known — carry `user_code_hash`, the index, instead.
+`RP_RULE_DENIED`, `LEVEL_REQUIRED`, `LEVEL_DENIED`, and `TOKEN_GRANTED` where only
+the device code is known — carry `user_code_hash`, the index, instead.
+
+`LEVEL_REQUIRED` means that the user was sent to the session upgrade, the code
+staying pending; `LEVEL_DENIED` that the approval or the token exchange was
+refused because the level was too low.
 
 ## See Also
 
