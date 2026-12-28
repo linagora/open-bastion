@@ -194,14 +194,16 @@ is(
     '  -> which comes back to the prefilled form'
 );
 my ($record) =
-  grep { $_->{code} eq 'ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED' } @audit;
+  grep { $_->{code} eq 'ISSUER_OIDC_DEVICE_AUTH_LEVEL_REQUIRED' } @audit;
 ok( $record,                   '  -> audited' );
 ok( $record->{user_code_hash}, '  -> with the code index' );
 ok( !grep( { /$init->{code}/ } values %$record ),
     '  -> without the plaintext code' );
 my ( $status, $json ) = exchange( 'rp_mfa', $init );
 is( $json->{error}, 'authorization_pending', '  -> code still pending' );
-count(7);
+ok( !grep( { $_->{code} =~ /_DENIED$/ } @audit ),
+    '  -> not audited as a denial' );
+count(8);
 
 # 2. Upgrade the session and come back
 my $pdata = expectCookie( $res, 'lemonldappdata' );
@@ -290,14 +292,17 @@ setLevel( $sid, 5 );
 $init = initiate('rp_mfa');
 ok( approved( submit( $init, $sid ) ), 'Level 5: approved' );
 setLevel( $sid, 1 );
+@audit = ();
 ( $status, $json ) = exchange( 'rp_mfa', $init );
+ok( grep( { $_->{code} eq 'ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED' } @audit ),
+    '  -> audited as a denial' );
 is( $status,        400,             '  -> token exchange refused' );
 is( $json->{error}, 'access_denied', '  -> access_denied' );
 ok( !$json->{access_token},  '  -> no access token' );
 ok( !$json->{refresh_token}, '  -> no refresh token' );
 ( $status, $json ) = exchange( 'rp_mfa', $init );
 is( $json->{error}, 'expired_token', '  -> device code consumed' );
-count(6);
+count(7);
 
 # 7. Level given by an expression
 $init = initiate('rp_expr');
@@ -326,12 +331,20 @@ count(5);
 $op   = portal( upgradeSession => 0 );
 $sid  = login( $op, 'french' );
 $init = initiate('rp_mfa');
+@audit = ();
 $res  = submit( $init, $sid );
 is( $res->[0], 200, 'Without session upgrade: no redirection' );
+# (each record is captured twice, in the plugin and in the portal)
+my %codes = map { $_->{code} => 1 } grep { $_->{code} =~ /LEVEL/ } @audit;
+is_deeply(
+    [ keys %codes ],
+    ['ISSUER_OIDC_DEVICE_AUTH_LEVEL_DENIED'],
+    '  -> audited as a denial'
+);
 ok( !approved($res), '  -> not approved' );
 ( $status, $json ) = exchange( 'rp_mfa', $init );
 is( $json->{error}, 'authorization_pending', '  -> code still pending' );
-count(3);
+count(4);
 
 clean_sessions();
 done_testing();
