@@ -116,6 +116,13 @@ Otherwise the approval is refused. At token time, the device gets
 `access_denied` and the device code is consumed. As for the access rule, an
 expression that uses `$ip` or `$ENV{...}` describes the device at that point.
 
+### The verification form
+
+The form token is valid once, and only in the SSO session that displayed
+`/device`. A client that submits the form itself must fetch the page first with
+the same session cookie, and send `action=approve` or `action=deny`: there is no
+default.
+
 ### Restricting the verification page itself
 
 The expression above governs the decision. You can also keep unauthorized

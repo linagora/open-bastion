@@ -24,6 +24,9 @@ use Digest::SHA qw(sha256_hex hmac_sha256_hex);
 
 our $VERSION = '2.23.0';
 
+# Field of the form token that holds _csrfBinding()
+our $CSRF_FIELD = '_deviceVerification';
+
 extends 'Lemonldap::NG::Portal::Lib::OIDCPlugin';
 
 use constant hook => {
@@ -488,9 +491,10 @@ sub displayVerification {
     my $user_code = $req->param('user_code') || '';
     $user_code =~ s/[^A-Z0-9]//gi;    # Clean up
 
-    # Create CSRF token
+    # Create CSRF token, valid for this form and this SSO session only
     my $store = $self->ott->can('storeState') ? 'storeState' : 'createToken';
-    my $token = $self->ott->$store();
+    my $token =
+      $self->ott->$store( { $CSRF_FIELD => $self->_csrfBinding($req) } );
 
     # Set template parameters
     $req->data->{activeTimer} = 0;
@@ -518,11 +522,28 @@ sub submitVerification {
         $self->userLogger->error('Device verification called without token');
         return $self->p->do( $req, [ sub { PE_NOTOKEN } ] );
     }
-    my $get = $self->ott->can('getState') ? 'getState' : 'getToken';
-    unless ( $self->ott->$get($token) ) {
-        $self->userLogger->error(
-            'Device verification called with invalid/expired token');
+    my $get  = $self->ott->can('getState') ? 'getState' : 'getToken';
+    my $data = $self->ott->$get($token);
+
+    # The token store is shared by all the portal forms, the anonymous login
+    # form included: that the token exists proves nothing about who got it.
+    my $expected = $self->_csrfBinding($req);
+    unless (ref $data eq 'HASH'
+        and $expected
+        and ( $data->{$CSRF_FIELD} // '' ) eq $expected )
+    {
+        $self->userLogger->error( 'Device verification called with an'
+              . ' invalid/expired token, or one issued to another session' );
         return $self->p->do( $req, [ sub { PE_TOKENEXPIRED } ] );
+    }
+
+    # An approval must be explicit
+    my $action = $req->param('action') // '';
+    unless ( $action eq 'approve' or $action eq 'deny' ) {
+        $self->userLogger->error(
+            'Device verification called without a valid action');
+        return $self->p->sendError( $req, 'action must be approve or deny',
+            400 );
     }
 
     my $user_code = $req->param('user_code') || '';
@@ -667,9 +688,6 @@ sub submitVerification {
         return $self->p->do( $req, [ sub { PE_UNAUTHORIZEDPARTNER } ] );
     }
 
-    # Check action (approve or deny)
-    my $action = $req->param('action') || 'approve';
-
     if ( $action eq 'deny' ) {
 
         # User denied the authorization
@@ -758,6 +776,15 @@ sub submitVerification {
 }
 
 # PRIVATE METHODS
+
+# What ties a form token to the SSO session it was issued to. A digest: the
+# token store must not hold a usable session id. Undef without a session id.
+# This is not stored in _type, which StateToken (LLNG >= 3.0) wants unchanged.
+sub _csrfBinding {
+    my ( $self, $req ) = @_;
+    my $id = $req->id || $req->userData->{_session_id} or return undef;
+    return sha256_hex("device-verification:$id");
+}
 
 # Level required by the RP (oidcRPMetaDataOptionsAuthnLevel) if $data does not
 # reach it, else 0
