@@ -28,6 +28,8 @@ use Encode ();
 use MIME::Base64 qw(decode_base64 encode_base64);
 use URI;
 use Lemonldap::NG::Common::Apache::Session;
+use Lemonldap::NG::Common::Session;
+use Lemonldap::NG::Common::Util qw(getPSessionID);
 use Lemonldap::NG::Handler::Main::MsgActions;
 use Lemonldap::NG::Portal::Main::Constants qw(
   PE_OK
@@ -58,9 +60,11 @@ our %SIGNERS = map { $_ => 1 } qw(local openbao);
 # wholesale: two concurrent /ssh/sign calls, or a revoke racing a sign, lost
 # one of the two records (issue #66). Per key, Common::Session->update re-ties
 # with noCache => 1 and sets only the named keys, so writers now collide only
-# when their tie-to-untie windows overlap — there is still no locking
+# when their tie-to-untie windows overlap: the store does no locking
 # (Apache::Session::Lock::Null), but the window is a store round-trip instead
-# of a whole request.
+# of a whole request. Writers of the SAME key must also see each other's
+# record: they read the persistent session under _certsLock, never
+# $req->userData, which is the copy this SSO session took at login.
 #
 # The fingerprint is the key because it is what every reader looks up
 # (pam-access binds PAM tokens to it) and because re-signing the same key is
@@ -641,7 +645,12 @@ sub _rateLimitSign {
 
     my $now    = time();
     my $window = 3600;
-    my $raw    = $req->userData->{_sshCaSignRate};
+
+    # Under the lock: a session is saved as a whole, so this write would drop
+    # a certificate stored since the read.
+    my $lock = $self->_certsLock;
+    my $live = $self->_liveData($req) or return $self->_storageError($req);
+    my $raw  = $live->{_sshCaSignRate};
     my $state  = $raw ? eval { from_json($raw) } : undef;
     $state = undef unless ref $state eq 'HASH';
 
@@ -768,7 +777,10 @@ sub sshCaSign {
     # Enforce label uniqueness within the user's (non-revoked, non-expired)
     # certificates — except when the same label is reused for the SAME key
     # (re-signing): in that case the old record is going to be replaced.
-    my $existingCerts = $self->_certsFromData( $req->userData );
+    # The persistent session, not $req->userData: another SSO session of the
+    # user may have signed keys since this one was opened.
+    my $live = $self->_liveData($req) or return $self->_storageError($req);
+    my $existingCerts = $self->_certsFromData($live);
     my $now    = time();
     my $active = 0;
     my $resign = 0;
@@ -992,11 +1004,10 @@ sub sshCaSign {
 
     # Store certificate in persistent session for revocation tracking.
     # _storeCertificate replaces any existing record with the same fingerprint
-    # and revokes the superseded serial in the KRL. Pass the already-decoded
-    # $existingCerts so the helper doesn't re-run from_json on the same blob.
-    $self->_storeCertificate(
+    # and revokes the superseded serial in the KRL. It reads the records again,
+    # under a lock: another signature may have stored one since $existingCerts.
+    my $stored = $self->_storeCertificate(
         $req,
-        existing    => $existingCerts,
         serial      => $serial,
         key_id      => $keyId,
         user        => $user,
@@ -1006,6 +1017,15 @@ sub sshCaSign {
         issued_at   => $timestamp,
         expires_at  => $validUntil,
     );
+
+    # Without a record nobody could revoke it: do not hand it out.
+    unless ($stored) {
+        $self->logger->error( "SSH CA: certificate serial=$serial of '$user'"
+              . ' could not be recorded: revoked, not delivered' );
+        $self->_updateKrl($serial);
+        $self->_publishRevoke( $req, $serial );
+        return $self->_storageError($req);
+    }
 
     # Audit log
     $self->p->auditLog(
@@ -2179,10 +2199,10 @@ m{\A\s*((?:ssh|ecdsa-sha2)-[\w-]+)\s+([A-Za-z0-9+/]+={0,2})(?:[ \t]+([^\r\n]*?))
 sub sshMyCerts {
     my ( $self, $req ) = @_;
 
-    my $sshCerts = $self->_certsFromData( $req->userData );
+    my $now      = time();
+    my $useData  = $self->_liveData($req) or return $self->_storageError($req);
+    my $sshCerts = $self->_certsFromData($useData);
 
-    my $now     = time();
-    my $useData = $self->_liveData($req);
     my @certs;
     for my $cert (@$sshCerts) {
         my $v = $self->_certView( $useData, $cert, $now );
@@ -2220,17 +2240,23 @@ sub sshMyCertRevoke {
         return $self->p->sendError( $req, 'serial required', 400 );
     }
 
+    # From the persistent session and under the lock, up to the write: a stale
+    # copy would put the record of a replaced certificate back over the one
+    # that replaced it.
+    my $lock = $self->_certsLock;
+    my $live = $self->_liveData($req) or return $self->_storageError($req);
+
     # A corrupted legacy array would give us a partial view of the user's
     # certificates, and answering "not found" on it would look like a
     # successful no-op — refuse instead.
-    unless ( defined $self->_legacyCerts( $req->userData ) ) {
+    unless ( defined $self->_legacyCerts($live) ) {
         return $self->_sendJSON(
             $req,
             { error => 'Corrupted certificate data' },
             code => 500
         );
     }
-    my $sshCerts = $self->_certsFromData( $req->userData );
+    my $sshCerts = $self->_certsFromData($live);
 
     my $user =
          $req->userData->{ $self->conf->{whatToTrace} || 'uid' }
@@ -2273,11 +2299,12 @@ sub sshMyCertRevoke {
     }
 
     my %upd;
-    $self->_drainLegacyCerts( $req->userData, \%upd );
+    $self->_drainLegacyCerts( $live, \%upd );
     if ( my $k = $self->_certKey($target) ) {
         $upd{$k} = to_json($target);
     }
     $self->p->updatePersistentSession( $req, \%upd );
+    undef $lock;
     my $krlOk = $self->_updateKrl($serial);
     $self->_publishRevoke( $req, $serial );
 
@@ -2585,6 +2612,10 @@ sub sshCertRevoke {
           || {},
     };
 
+    # Held up to the write: a signature in between would have its record
+    # overwritten by the revoked one.
+    my $lock = $self->_certsLock;
+
     # Load the existing persistent session. `force => 1` would both skip
     # existence checks AND create a fresh session row if the id is unknown —
     # neither is wanted: admin revocation must only mutate a real persistent
@@ -2676,6 +2707,7 @@ sub sshCertRevoke {
         $upd{$k} = to_json($target);
     }
     $psession->update( \%upd );
+    undef $lock;
 
     # Update the KRL file
     my $krlUpdated = $self->_updateKrl($serial);
@@ -2811,20 +2843,49 @@ sub _certUse {
     return { at => $use->{at} + 0, host => $use->{host} };
 }
 
-# HELPER: the caller's persistent session hash, falling back to
-# $req->userData. pam-access writes use stamps in the persistent session only,
-# and other SSO sessions of the same user write history there too:
-# $req->userData is the copy this SSO session took at login, and stays behind
-# both.
+# HELPER: the caller's persistent session hash. pam-access writes use stamps
+# in the persistent session only, and other SSO sessions of the same user write
+# there too: $req->userData is the copy this SSO session took at login, and
+# stays behind both. It is only used without persistent storage or uid.
+#
+# Returns undef when the session cannot be read: never decide from the stale
+# copy then.
 sub _liveData {
     my ( $self, $req ) = @_;
 
     my $uid = $req->userData->{ $self->conf->{whatToTrace} || 'uid' };
-    if ( defined $uid and $uid ne '' ) {
-        my $ps = $self->p->getPersistentSession($uid);
-        return $ps->data if $ps and !$ps->error;
-    }
-    return $req->userData;
+    return $req->userData
+      if $self->conf->{disablePersistentStorage}
+      or !defined $uid
+      or $uid eq '';
+
+    # Not getPersistentSession first: before LLNG 2.24 it saves the session
+    # even for a read, which could drop what is being written meanwhile.
+    my $ps = Lemonldap::NG::Common::Session->new( {
+            storageModule        => $self->conf->{persistentStorage},
+            storageModuleOptions => $self->conf->{persistentStorageOptions},
+            id                   => getPSessionID($uid),
+            kind                 => 'Persistent',
+        }
+    );
+    return $ps->data if $ps and !$ps->error;
+
+    # None yet: let the portal create it
+    $ps = $self->p->getPersistentSession($uid);
+    return $ps->data if $ps and !$ps->error;
+
+    $self->logger->error("SSH CA: cannot read the persistent session of $uid");
+    return undef;
+}
+
+# HELPER: answer when the certificate records cannot be read or written
+sub _storageError {
+    my ( $self, $req ) = @_;
+    return $self->_sendJSON(
+        $req,
+        { error => 'Certificate storage unavailable' },
+        code => 503
+    );
 }
 
 # HELPER: status of a certificate record. A revocation wins: an administrator
@@ -2893,8 +2954,45 @@ sub _drainLegacyCerts {
     $upd->{_sshCerts} = undef;
 }
 
+#
+# Returns 1 when the record is in the persistent session, 0 otherwise.
 sub _storeCertificate {
     my ( $self, $req, %args ) = @_;
+
+    # Read the persistent session under the lock, up to the write: a record
+    # overwritten without being seen leaves a valid certificate that nothing
+    # can revoke any more.
+    my $lock = $self->_certsLock;
+
+    # Check that the record is there: updatePersistentSession only logs its
+    # errors, and a session is saved as a whole, so another writer (the login
+    # history of the portal, pam-access) may have put its older copy back. Or
+    # another node signed the same key: start again from what is stored, so
+    # that its certificate is revoked and not just overwritten.
+    for my $try ( 1 .. 3 ) {
+        my $live = $self->_liveData($req) or return 0;
+        my $key  = $self->_writeCertificate( $req, $live, %args ) or return 0;
+        my $check =
+            $self->conf->{disablePersistentStorage}
+          ? { $key => to_json( { serial => $args{serial} } ) }
+          : $self->_liveData($req);
+        my $rec = $check && eval { from_json( $check->{$key} // '' ) };
+        if ( ref $rec eq 'HASH' and ( $rec->{serial} // '' ) eq $args{serial} )
+        {
+            $self->logger->debug( "SSH CA: Stored certificate"
+                  . " serial=$args{serial} fp=$args{fingerprint}" );
+            return 1;
+        }
+        $self->logger->warn( "SSH CA: certificate serial=$args{serial} not"
+              . " found after its record was written (try $try)" );
+    }
+    return 0;
+}
+
+# HELPER: write the record of a certificate, given the persistent session data
+# just read, and revoke the certificate it replaces. Returns its key.
+sub _writeCertificate {
+    my ( $self, $req, $live, %args ) = @_;
 
     my $certRecord = {
         serial      => $args{serial},
@@ -2906,13 +3004,7 @@ sub _storeCertificate {
         expires_at  => $args{expires_at},
     };
 
-    # Reuse the decoded list from sshCaSign when it was passed in. Fall back
-    # to re-reading the session so other internal callers don't have to
-    # pre-parse.
-    my $sshCerts =
-      ref $args{existing} eq 'ARRAY'
-      ? $args{existing}
-      : $self->_certsFromData( $req->userData );
+    my $sshCerts = $self->_certsFromData($live);
 
     # Only the keys of this SSH key are touched: this certificate's, the
     # superseded record's (its old key, and its history key), and history
@@ -2920,14 +3012,13 @@ sub _storeCertificate {
     # so a concurrent sign or revocation of another key cannot be lost.
     my $now = time();
     my %upd;
-    $self->_drainLegacyCerts( $req->userData, \%upd );
+    $self->_drainLegacyCerts( $live, \%upd );
 
     # Revoke the superseded serial in the KRL so the old certificate cannot be
     # used even if it is still within its validity window. Its record moves
     # to the history (issue #455) instead of being dropped.
     my $histMax = $self->_positiveIntConf( 'sshCaCertHistoryMax', 50 );
-    my $live    = $self->_liveData($req);
-    my @history = grep { $_->{superseded_at} } @{ $self->_certsFromData($live) };
+    my @history = grep { $_->{superseded_at} } @$sshCerts;
     for my $c (@$sshCerts) {
         next if $c->{superseded_at};
         next
@@ -2999,11 +3090,7 @@ sub _storeCertificate {
     $upd{$key} = to_json($certRecord);
 
     $self->p->updatePersistentSession( $req, \%upd );
-
-    $self->logger->debug(
-        "SSH CA: Stored certificate serial=$args{serial} fp=$args{fingerprint} in persistent session"
-    );
-    return 1;
+    return $key;
 }
 
 # HELPER: Compute the OpenSSH SHA256 fingerprint of an SSH public key.
@@ -3369,7 +3456,7 @@ sub _krlLock {
         # a read-only descriptor is enough for LOCK_SH.
         unless ( $shared and open $lockFh, '<', $lockPath ) {
             $self->logger->error(
-                "SSH CA: Cannot open KRL lockfile $lockPath: $!");
+                "SSH CA: Cannot open lockfile $lockPath: $!");
             return undef;
         }
     }
@@ -3379,6 +3466,22 @@ sub _krlLock {
         return undef;
     }
     return $lockFh;
+}
+
+# HELPER: serialize the read-modify-writes this plugin makes on persistent
+# sessions. Released when the returned handle goes out of scope. It is a lock
+# file next to the KRL, so it covers the workers of this node. Another node,
+# or another writer of the session (login history, pam-access), can still
+# interleave within a session store round-trip. Always taken before the KRL
+# lock, never while holding it, and never twice: flock would wait for itself.
+#
+# Returns undef, with an error logged, when the lock cannot be taken. Callers
+# go on: a certificate already signed must be recorded in any case.
+sub _certsLock {
+    my ($self) = @_;
+    my $krlPath = $self->conf->{sshCaKrlPath}
+      || '/var/lib/lemonldap-ng/ssh/revoked_keys';
+    return $self->_krlLock("$krlPath.certs");
 }
 
 # HELPER: (Re)write the KRL from an ssh-keygen spec file, atomically.

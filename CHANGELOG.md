@@ -44,6 +44,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record. It now carries `user_code_hash`. The CrowdSec alert for an invalid
   code quoted what was submitted, possibly a valid code with a typo; it no
   longer does.
+- The `ssh-ca` plugin read the user's certificates from the copy their SSO
+  session took at login. Signing a key again from another session, or twice at
+  once, replaced a valid certificate without revoking it, and nothing could
+  revoke it afterwards. `/ssh/myrevoke` with the serial of a replaced
+  certificate had the same effect on the current one. Signatures and
+  revocations now read the persistent session, under a lock shared by the
+  workers of the node, and a certificate whose record cannot be written is
+  revoked instead of delivered, with a 503 (GHSA-m94h-w72v-7h85). See
+  UPGRADE-NOTES.
 
 ## [0.8.0] - 2026-12-21
 

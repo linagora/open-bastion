@@ -188,7 +188,7 @@ ok( $h{'Retry-After'}, '  -> and a Retry-After header' );
 
 # The counter lives in the user's own session, so it is shared across nodes
 # with no extra storage. Both copies (SSO + persistent) carry it, because
-# updatePersistentSession writes both and /ssh/sign reads $req->userData.
+# updatePersistentSession writes both; /ssh/sign reads the persistent one.
 sub setRate {
     my (%state) = @_;
     my $json = to_json( \%state );
