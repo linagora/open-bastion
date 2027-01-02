@@ -16,7 +16,7 @@ for LemonLDAP::NG.
 
 ## Requirements
 
-- LemonLDAP::NG >= 2.23.2
+- LemonLDAP::NG >= 2.24.0
 - OIDC issuer must be enabled
 
 ## Installation
@@ -146,6 +146,15 @@ device gets an offline refresh token. It lasts
 `oidcServiceOfflineSessionExpiration`, whatever becomes of the approver's SSO
 session. Otherwise, `oidcRPMetaDataOptionsRefreshToken` gives an online refresh
 token, which ends with that session.
+
+`oidcRPMetaDataOptionsRule` is not evaluated again when an offline refresh token
+is used, as with the authorization code flow: a user who loses access to the
+relying party, but still exists, keeps the offline access until the token
+expires.
+
+Plugins can add data to the refresh token, or refuse it, with the
+`oidcGenerateRefreshToken` hook. If one refuses it, the device gets
+`server_error` and no token, and has to be approved again.
 
 ## Logging and audit
 

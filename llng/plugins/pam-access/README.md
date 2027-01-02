@@ -21,7 +21,7 @@ generate temporary access tokens for SSH and other PAM-enabled services.
 
 ## Requirements
 
-- LemonLDAP::NG >= 2.23.2
+- LemonLDAP::NG >= 2.24.0
 - OIDC issuer must be enabled
 - An OIDC RP configured for PAM access (default name: `pam-access`)
 
@@ -139,6 +139,10 @@ the OIDC Device Authorization Grant (`grant_type=device_code`) with scope
 conditions apply to it. The scope is matched **exactly** against the
 whitespace-separated values of the granted scope (RFC 6749 §3.3): `pam-x`,
 `x-pam` and `pam:server:extra` are not `pam`.
+
+Each heartbeat extends the refresh token of the server, without looking up the
+user who approved it: a server enrolled without `oidc-device-organization` keeps
+its access even if this user is deleted. Revoke its refresh token to end it.
 
 A caller with no credential gets `401`; one that is not enrolled, or whose
 token lacks the scope, gets `403`.

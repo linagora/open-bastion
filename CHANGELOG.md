@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tag republishes that branch's manual under the same URL, as it
   republishes the packages. No page loads a script from a third-party CDN.
 
+### Changed
+
+- The LemonLDAP::NG plugins require LemonLDAP::NG 2.24.0 or later: 2.23 is not
+  an LTS release.
+
 ### Fixed
 
 - `libnss_openbastion` reloads the server token, and asks the portal again,
@@ -30,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `oidcServiceOfflineSessionExpiration`, or the value set on the relying
   party, as with the authorization code flow. It expired with the SSO session
   of the approver, and the device had to be approved again (#516). See
+  UPGRADE-NOTES.
+- Refresh tokens issued by the device authorization grant go through the
+  `oidcGenerateRefreshToken` hook and write the `ISSUER_OIDC_REFRESH_TOKEN`
+  audit record, as in the other flows. If the token cannot be created, the
+  device gets `server_error` instead of a response without it (#518). See
   UPGRADE-NOTES.
 
 ### Security
