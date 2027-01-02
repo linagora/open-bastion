@@ -1,6 +1,6 @@
 {
   "name": "oidc-device-authorization",
-  "version": "0.6.0",
+  "version": "0.8.1",
   "summary": "OAuth 2.0 Device Authorization Grant (RFC 8628)",
   "description": "Implements RFC 8628 Device Authorization Grant for LemonLDAP::NG. Provides device code endpoint, user verification page, and device code grant type on the token endpoint. Supports PKCE for additional security.",
   "author": "Xavier Guimard <yadd@debian.org>",
