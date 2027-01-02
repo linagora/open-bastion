@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   party, as with the authorization code flow. It expired with the SSO session
   of the approver, and the device had to be approved again (#516). See
   UPGRADE-NOTES.
+- Refresh tokens issued by the device authorization grant go through the
+  `oidcGenerateRefreshToken` hook and write the `ISSUER_OIDC_REFRESH_TOKEN`
+  audit record, as in the other flows. If the token cannot be created, the
+  device gets `server_error` instead of a response without it (#518). See
+  UPGRADE-NOTES.
 
 ### Security
 

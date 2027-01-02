@@ -1326,7 +1326,7 @@ sub _generateTokens {
         my $refresh_token_data = {
             scope        => $scope,
             client_id    => $device_auth->{client_id},
-            _session_uid => $session_data->{_user},
+            _session_uid => $session_data->{ $self->conf->{whatToTrace} },
             auth_time    => $session_data->{_lastAuthnUTime},
             grant_type   => "device_code",
 
@@ -1346,12 +1346,18 @@ sub _generateTokens {
         $refresh_token_data->{user_session_id} = $user_session_id
           unless $is_offline;
 
+        # Runs the oidcGenerateRefreshToken hook and writes the audit record
         my $refresh_token =
-          $self->oidc->newRefreshToken( $rp, $refresh_token_data, $is_offline );
+          $self->oidc->_generateRefreshToken( $req, $rp, $refresh_token_data,
+            $is_offline );
 
-        if ($refresh_token) {
-            $response->{refresh_token} = $refresh_token->id;
+        # Same error as the core when the token cannot be created or when a
+        # plugin refuses it
+        unless ($refresh_token) {
+            $self->logger->error("Failed to create refresh token for RP $rp");
+            return $self->_sendTokenError( $req, 'server_error' );
         }
+        $response->{refresh_token} = $refresh_token->id;
     }
 
     # (device authorization already consumed above, before token minting)

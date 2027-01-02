@@ -48,8 +48,19 @@ for `oidcRPMetaDataOptionsOfflineSessionExpiration`, or
 `oidcServiceOfflineSessionExpiration` (30 days by default), instead of until
 the end of the approver's SSO session. Lower the value if this is too long for
 your relying parties. A device approved before the upgrade has to be approved
-once more when its token expires. Hosts enrolled with
-`oidc-device-organization` are not concerned.
+once more when its token expires. The relying party's access rule
+(`oidcRPMetaDataOptionsRule`) is not evaluated again on an offline refresh, as
+with the authorization code flow: a user who loses access to the relying party,
+but still exists, keeps the offline access until the token expires. A host that
+sends heartbeats (`/pam/heartbeat`) extends its token each time, without any
+check on the user: revoke the token to end its access. The longer lifetime does
+not concern hosts enrolled with `oidc-device-organization`.
+
+**Refresh tokens of the device flow now go through the
+`oidcGenerateRefreshToken` hook** (same plugin), enrolled hosts included, and
+write an `ISSUER_OIDC_REFRESH_TOKEN` audit record. If you have a custom plugin
+on this hook, check that it accepts them: when it refuses the token, the
+enrolment fails with `server_error`.
 
 **`ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit records** (same plugin) carry
 `user_code_hash` instead of `user_code`, and the CrowdSec alert for an invalid

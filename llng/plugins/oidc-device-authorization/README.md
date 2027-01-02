@@ -147,6 +147,17 @@ device gets an offline refresh token. It lasts
 session. Otherwise, `oidcRPMetaDataOptionsRefreshToken` gives an online refresh
 token, which ends with that session.
 
+`oidcRPMetaDataOptionsRule` is not evaluated again when an offline refresh token
+is used, as with the authorization code flow: a user who loses access to the
+relying party, but still exists, keeps the offline access until the token
+expires. The `/pam/heartbeat` endpoint of `pam-access` does not look the user up
+and extends the token at each call: revoke the token of a host to end its
+access.
+
+Plugins can add data to the refresh token, or refuse it, with the
+`oidcGenerateRefreshToken` hook. If one refuses it, the device gets
+`server_error` and no token, and has to be approved again.
+
 ## Logging and audit
 
 The plugin never logs a user code that can still be approved, and never stores
