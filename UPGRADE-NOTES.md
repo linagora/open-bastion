@@ -69,6 +69,10 @@ enrolment fails with `server_error`.
 `user_code_hash` instead of `user_code`, and the CrowdSec alert for an invalid
 code no longer quotes it. Adapt any parser that reads them.
 
+**Scripts that approve a device** (same plugin) must take the form token from
+`GET /device` with the session cookie they submit, and send `action=approve`.
+A form opened before the upgrade must be reloaded.
+
 ## 0.8.0
 
 **The EBIOS RM study left the documentation package.** `open-bastion-doc` no

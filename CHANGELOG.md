@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record. It now carries `user_code_hash`. The CrowdSec alert for an invalid
   code quoted what was submitted, possibly a valid code with a typo; it no
   longer does.
+- The device verification form (`POST /device`) accepted any one-time token of
+  the portal, including one from the anonymous login form, and approved when no
+  action was given. A page the attacker controls could make a logged-in user
+  approve a device. The token is now bound to the SSO session that displayed
+  the form, and the action must be explicit (GHSA-p2hr-w993-4p9r). See
+  UPGRADE-NOTES.
 
 ## [0.8.0] - 2026-12-21
 
