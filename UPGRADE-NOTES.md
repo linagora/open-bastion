@@ -43,6 +43,14 @@ enrolled host. On a portal with several nodes and no shared message broker, a
 node may keep the level from before the upgrade in its session cache for a few
 minutes and answer `access_denied` to the host: start the enrolment again.
 
+**A device approved by a user keeps its offline access longer** (same plugin):
+for `oidcRPMetaDataOptionsOfflineSessionExpiration`, or
+`oidcServiceOfflineSessionExpiration` (30 days by default), instead of until
+the end of the approver's SSO session. Lower the value if this is too long for
+your relying parties. A device approved before the upgrade has to be approved
+once more when its token expires. Hosts enrolled with
+`oidc-device-organization` are not concerned.
+
 **`ISSUER_OIDC_DEVICE_AUTH_RULE_DENIED` audit records** (same plugin) carry
 `user_code_hash` instead of `user_code`, and the CrowdSec alert for an invalid
 code no longer quotes it. Adapt any parser that reads them.

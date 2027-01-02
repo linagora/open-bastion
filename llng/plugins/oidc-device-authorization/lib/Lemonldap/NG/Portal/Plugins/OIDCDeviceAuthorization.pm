@@ -1329,7 +1329,14 @@ sub _generateTokens {
             _session_uid => $session_data->{_user},
             auth_time    => $session_data->{_lastAuthnUTime},
             grant_type   => "device_code",
-            %$session_data,
+
+            # The _utime of the SSO session would replace the one that
+            # newRefreshToken() computes from the lifetime of the token
+            (
+                map  { $_ => $session_data->{$_} }
+                grep { !/^(?:_session|_utime$|_lastSeen$)/ }
+                  keys %$session_data
+            ),
         };
 
         # Online refresh tokens are tied to the user's SSO session; offline

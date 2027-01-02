@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enrol again with LemonLDAP::NG 2.24, which refuses a client assertion whose
   audience is neither the issuer nor an endpoint under the issuer or the
   portal URL. Their portal now declares the issuer the hosts use.
+- The offline refresh token of a device approved by a user lasts
+  `oidcServiceOfflineSessionExpiration`, or the value set on the relying
+  party, as with the authorization code flow. It expired with the SSO session
+  of the approver, and the device had to be approved again (#516). See
+  UPGRADE-NOTES.
 
 ### Security
 
