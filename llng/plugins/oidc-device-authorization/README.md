@@ -150,9 +150,7 @@ token, which ends with that session.
 `oidcRPMetaDataOptionsRule` is not evaluated again when an offline refresh token
 is used, as with the authorization code flow: a user who loses access to the
 relying party, but still exists, keeps the offline access until the token
-expires. The `/pam/heartbeat` endpoint of `pam-access` does not look the user up
-and extends the token at each call: revoke the token of a host to end its
-access.
+expires.
 
 Plugins can add data to the refresh token, or refuse it, with the
 `oidcGenerateRefreshToken` hook. If one refuses it, the device gets
