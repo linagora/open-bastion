@@ -68,14 +68,13 @@ is healthy.
 
 The core `/oauth2/token` `refresh_token` grant **does not serve these tokens**:
 it re-resolves the subject in the UserDB, and the synthetic identity is a
-`client_id`, not a user. Open Bastion refreshes through pam-access's
-`/pam/heartbeat`, which mints a fresh access token directly from the refresh
-token's stored (synthetic) session data, so the UserDB is never queried.
+`client_id`, not a user. The plugin that consumes these tokens has to provide
+its own renewal, minting access tokens from the session data stored in the
+refresh token, without querying the UserDB. `pam-access` is an example.
 
-`_deviceId` is derived from the synthetic session id and is therefore stable
-across every refresh — which matters, because `PamAccess::_callerId` uses it as
-the bastion identity, and a device whose id changed at refresh would silently
-lose its vouchers.
+`_deviceId` is derived from the synthetic session id and stored in the refresh
+token. Such a plugin should copy it into each access token it mints, so that the
+device keeps the same identifier across refreshes.
 
 With `oidcRPMetaDataOptionsAllowOffline = 0` and no online refresh token, the
 device gets an access token and nothing to renew it with; the identity swap
