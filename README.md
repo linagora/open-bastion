@@ -223,7 +223,7 @@ Logs, debug mode, endpoint tests and common issues are collected in
 
 ## Requirements
 
-- A LemonLDAP::NG system >= 2.23.0 with some [additional plugins](https://linagora.github.io/lemonldap-ng-plugins/) installed and enabled
+- A LemonLDAP::NG system >= 2.24.0 with some [additional plugins](https://linagora.github.io/lemonldap-ng-plugins/) installed and enabled
 - libcurl, json-c, OpenSSL, libkeyutils, PAM development headers
 - curl and jq (for enrollment script)
 

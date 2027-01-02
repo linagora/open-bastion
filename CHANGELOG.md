@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tag republishes that branch's manual under the same URL, as it
   republishes the packages. No page loads a script from a third-party CDN.
 
+### Changed
+
+- The LemonLDAP::NG plugins require LemonLDAP::NG 2.24.0 or later: 2.23 is not
+  an LTS release.
+
 ### Fixed
 
 - `libnss_openbastion` reloads the server token, and asks the portal again,

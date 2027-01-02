@@ -10,6 +10,9 @@ move independently, so each part below says when it applies.
 
 ## Unreleased
 
+**The plugins require LemonLDAP::NG 2.24.0 or later.** 2.23 is not an LTS
+release: upgrade the portal before the plugins.
+
 **Enrolment approvers must satisfy the RP's access rule** (LLNG plugin
 `oidc-device-authorization`). When you upgrade the plugin, check the access
 rule of each relying party used for enrolment. New enrolments are refused if:

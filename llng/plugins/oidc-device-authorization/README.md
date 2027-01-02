@@ -16,7 +16,7 @@ for LemonLDAP::NG.
 
 ## Requirements
 
-- LemonLDAP::NG >= 2.23.2
+- LemonLDAP::NG >= 2.24.0
 - OIDC issuer must be enabled
 
 ## Installation

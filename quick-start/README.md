@@ -97,7 +97,7 @@ and server self-enrollment uses the `oidc-device-authorization` /
 | `oidc-device-authorization` | RFC 8628 Device Authorization Grant (enrollment)       |
 | `oidc-device-organization`  | Admin approval flow for device codes                   |
 
-### Option A — via `lemonldap-ng-store` (LLNG ≥ 2.23.0, recommended)
+### Option A — via `lemonldap-ng-store` (LLNG ≥ 2.24.0, recommended)
 
 ```bash
 # Register the Linagora plugins store
