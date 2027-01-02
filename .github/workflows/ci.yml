@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ main, desktop-sso ]
 
+# A new push to a pull request cancels the run of the previous one. Runs on
+# branches are keyed by commit, so none is cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Restrict GITHUB_TOKEN permissions to read-only by default
 permissions:
   contents: read
