@@ -138,6 +138,15 @@ A `locationRules` entry alone is a coarse gate (it hides the page); the
 per-RP expression is the one evaluated at decision time, for every RP. Use
 both.
 
+## Refresh tokens
+
+With the `offline_access` scope and `oidcRPMetaDataOptionsAllowOffline`, the
+device gets an offline refresh token. It lasts
+`oidcRPMetaDataOptionsOfflineSessionExpiration`, else
+`oidcServiceOfflineSessionExpiration`, whatever becomes of the approver's SSO
+session. Otherwise, `oidcRPMetaDataOptionsRefreshToken` gives an online refresh
+token, which ends with that session.
+
 ## Logging and audit
 
 The plugin never logs a user code that can still be approved, and never stores
